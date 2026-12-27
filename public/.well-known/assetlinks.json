@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.askkokusu.app",
+      "sha256_cert_fingerprints": ["D2:49:40:DD:2A:D9:4A:EA:7A:66:E6:97:52:F6:EE:F9:90:1D:B6:9B:22:56:19:74:44:8E:1B:B5:57:5E:EF:5B"]
+    }
+  }
+]

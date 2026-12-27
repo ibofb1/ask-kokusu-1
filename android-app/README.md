@@ -1,0 +1,6 @@
+# Aşk Kokusu Android
+A small Trusted Web Activity launcher (Android 6+, Chrome or another supporting browser) that opens the same production web app. No backend credentials are embedded and website updates take effect without rebuilding the APK. Chrome handles website storage, media selection, network and site notifications. If no TWA session is available, the launcher uses the system browser. Android web push support depends on the browser and notification permissions; it must be tested on a phone.
+
+The website's `public/.well-known/assetlinks.json` contains only the public certificate fingerprint and allows browser-toolbar-free operation after verification. The launcher package is `com.askkokusu.app`. The original signing key is private; do not commit it or its password. For an APK update preserve that key and increment the manifest versionCode.
+
+Build with Android SDK platform 35/build-tools 35.0.0, Java 21, Eclipse ECJ 3.38.0, AndroidX Browser 1.8.0 AAR, Python 3 with Pillow and NumPy, and zip. Run `bash android-app/build-apk.sh /absolute/output.apk` with the environment settings named at the top of the script. The icon renderer derives from the website's original Tosi character. AndroidX Browser (Apache License 2.0) provides the official Custom Tabs AIDL IPC classes.

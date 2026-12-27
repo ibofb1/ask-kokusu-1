@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Aşk Kokusu</string>
+    <string name="asset_statements" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://ask-kokusu-1.vercel.app\"}}]</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#E8D7FA</item>
+        <item name="android:colorAccent">#8250B9</item>
+        <item name="android:statusBarColor">#E8D7FA</item>
+        <item name="android:navigationBarColor">#E8D7FA</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

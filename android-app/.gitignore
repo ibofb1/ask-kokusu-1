@@ -1,0 +1,8 @@
+build/
+res/drawable/*.png
+res/mipmap-*/*.png
+tosi-icon.png
+tosi-launcher.png
+*.apk
+*.p12
+*.jks
