@@ -15,3 +15,7 @@ Her partner hesabında bildirim iznini **Bildirimleri Aç** düğmesinden vermel
 Android veya masaüstü Chrome/Edge üzerinden tarayıcının uygulamayı yükleme menüsünden kurulabilir. İnternet gerekir. 
 Etkinlik kataloğu Aktiviteler açıldığında/yenilendiğinde Biletinial kaynaklarını kontrol eder; üç saatlik sunucu önbelleği kullanır. Kaynak erişilemiyorsa gösterilen bağlantılardan güncel veriyi kontrol edin veya kendi planınızı ekleyin. Listeleme tüm İstanbul etkinliklerini garanti etmez.
 Güncellemeler mevcut ortak hesabı ve buluşma tarihini silmez.
+
+
+## Filmler
+Ortak izleme listesi ve izledikleriniz Supabase'de saklanır. Film araması Türkçe/İngilizce Wikidata açık kataloğundan yapılır; bulunamayan filmler elle girilebilir. Her üye izlenen film için kendi 1–10 puanını ve yorumunu kaydedebilir. Çiftte ilk eşleşen üye İbo, ikinci üye Su olarak gösterilir. İki kullanıcının değerlendirmeleri ayrı satırlardır ve RLS diğerinin değerlendirmesini düzenlemeyi engeller.
