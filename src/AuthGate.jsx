@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import App from './App'
-import { unlinkPush } from './lib/couple'
+import { unlinkPush, isAndroidApp } from './lib/couple'
 
 export default function AuthGate() {
   const [session, setSession] = useState(null)
@@ -46,6 +46,7 @@ export default function AuthGate() {
     return ()=>{mounted=false;listener.subscription.unsubscribe()}
   }, [])
 
+  useEffect(()=>{if(!loading&&!session&&isAndroidApp())unlinkPush().catch(()=>{})},[loading,session])
   const userId=session?.user?.id
   const [membershipLoading,setMembershipLoading]=useState(false)
   useEffect(()=>{

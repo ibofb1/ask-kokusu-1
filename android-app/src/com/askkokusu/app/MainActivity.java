@@ -1,160 +1,84 @@
 package com.askkokusu.app;
-
+import android.Manifest;
 import android.app.Activity;
-import android.content.ComponentName;
 import android.content.Intent;
-import android.content.ServiceConnection;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
-import android.support.customtabs.ICustomTabsCallback;
-import android.support.customtabs.ICustomTabsService;
-import android.view.Gravity;
-import android.widget.Button;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.TextView;
-import java.util.List;
+import android.view.View;
+import android.webkit.*;
+import android.widget.Toast;
+import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
-    private static final Uri WEB = Uri.parse("https://ask-kokusu-1.vercel.app/");
-    private static final String SERVICE = "android.support.customtabs.action.CustomTabsService";
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private boolean bound, launched, pausedAfterLaunch;
-    private TextView message;
-    private Button retry;
-    private String provider;
-    private final ICustomTabsCallback.Stub callback = new ICustomTabsCallback.Stub() {
-        @Override public void onNavigationEvent(int event, Bundle extras) {}
-        @Override public void extraCallback(String name, Bundle args) {}
-        @Override public Bundle extraCallbackWithResult(String name, Bundle args) { return null; }
-        @Override public void onMessageChannelReady(Bundle extras) {}
-        @Override public void onPostMessage(String message, Bundle extras) {}
-        @Override public void onRelationshipValidationResult(int relation, Uri origin, boolean result, Bundle extras) {}
-        @Override public void onActivityResized(int height, int width, Bundle extras) {}
-        @Override public void onWarmupCompleted(Bundle extras) {}
-        @Override public void onActivityLayout(int left,int top,int right,int bottom,int state,Bundle extras) {}
-        @Override public void onMinimized(Bundle extras) {}
-        @Override public void onUnminimized(Bundle extras) {}
-    };
-    private final Runnable timeout = new Runnable() { @Override public void run() { launchBrowser(null); } };
-    private final ServiceConnection connection = new ServiceConnection() {
-        @Override public void onServiceConnected(ComponentName name, IBinder binder) {
-            if (launched || isFinishing()) return;
-            handler.removeCallbacks(timeout);
-            try {
-                ICustomTabsService service = ICustomTabsService.Stub.asInterface(binder);
-                service.warmup(0L);
-                if (service.newSession(callback)) {
-                    launchBrowser(callback.asBinder());
-                    return;
-                }
-            } catch (Exception ignored) {}
-            launchBrowser(null);
-        }
-        @Override public void onServiceDisconnected(ComponentName name) {}
-    };
-    @Override protected void onCreate(Bundle state) {
-        super.onCreate(state);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setGravity(Gravity.CENTER);
-        root.setPadding(dp(28),dp(28),dp(28),dp(28));
-        root.setBackgroundColor(Color.rgb(232,215,250));
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.drawable.tosi_splash);
-        root.addView(logo,new LinearLayout.LayoutParams(dp(178),dp(178)));
-        TextView title = new TextView(this);
-        title.setText("Aşk Kokusu");
-        title.setTextSize(27);
-        title.setTextColor(Color.rgb(96,60,132));
-        title.setGravity(Gravity.CENTER);
-        root.addView(title);
-        message = new TextView(this);
-        message.setText("Tosi sizi bekliyor…");
-        message.setGravity(Gravity.CENTER);
-        message.setTextSize(15);
-        message.setTextColor(Color.rgb(98,71,130));
-        root.addView(message);
-        retry = new Button(this);
-        retry.setText("Tekrar dene");
-        retry.setVisibility(android.view.View.GONE);
-        retry.setOnClickListener(new android.view.View.OnClickListener() { @Override public void onClick(android.view.View v) { begin(); } });
-        root.addView(retry);
-        setContentView(root);
-        begin();
-    }
-    private int dp(int n) {return Math.round(n * getResources().getDisplayMetrics().density);}
-    private void begin() {
-        launched=false;
-        pausedAfterLaunch=false;
-        retry.setVisibility(android.view.View.GONE);
-        message.setText("Tosi sizi bekliyor…");
-        provider = findProvider();
-        if (provider == null) {
-            launchBrowser(null);
-            return;
-        }
-        Intent service = new Intent(SERVICE).setPackage(provider);
-        try { bound=bindService(service,connection,BIND_AUTO_CREATE); }
-        catch (RuntimeException e) {bound=false;}
-        if(bound) handler.postDelayed(timeout,2500);
-        else launchBrowser(null);
-    }
-    private String findProvider() {
-        PackageManager pm=getPackageManager();
-        Intent web = new Intent(Intent.ACTION_VIEW,WEB).addCategory(Intent.CATEGORY_BROWSABLE);
-        ResolveInfo preferred=pm.resolveActivity(web,PackageManager.MATCH_DEFAULT_ONLY);
-        if(preferred!=null && preferred.activityInfo!=null && supports(preferred.activityInfo.packageName))
-            return preferred.activityInfo.packageName;
-        if(supports("com.android.chrome")) return "com.android.chrome";
-        List<ResolveInfo> list=pm.queryIntentServices(new Intent(SERVICE),0);
-        for(ResolveInfo r:list) if(r.serviceInfo!=null && supports(r.serviceInfo.packageName)) return r.serviceInfo.packageName;
-        return null;
-    }
-    private boolean supports(String pkg) {
-        PackageManager pm=getPackageManager();
-        return pm.resolveService(new Intent(SERVICE).setPackage(pkg),0)!=null &&
-            pm.resolveActivity(new Intent(Intent.ACTION_VIEW,WEB).setPackage(pkg),0)!=null;
-    }
-    private void launchBrowser(IBinder session) {
-        if(launched || isFinishing() || isDestroyed()) return;
-        handler.removeCallbacks(timeout);
-        try {
-            Intent intent = new Intent(Intent.ACTION_VIEW,WEB);
-            if(provider!=null) intent.setPackage(provider);
-            if(session!=null) {
-                Bundle extras=new Bundle();
-                extras.putBinder("android.support.customtabs.extra.SESSION",session);
-                intent.putExtras(extras);
-                intent.putExtra("android.support.customtabs.extra.LAUNCH_AS_TRUSTED_WEB_ACTIVITY",true);
-                intent.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR",Color.rgb(131,80,185));
-                intent.putExtra("android.support.customtabs.extra.TITLE_VISIBILITY",0);
-            }
-            launched=true;
-            startActivity(intent);
-        } catch(RuntimeException e) {
-            try { launched=true; startActivity(new Intent(Intent.ACTION_VIEW,WEB)); }
-            catch(RuntimeException noBrowser) {
-                launched=false;
-                message.setText("Uygulamayı açmak için Chrome veya başka bir tarayıcı yükle.");
-                retry.setVisibility(android.view.View.VISIBLE);
-            }
-        }
-    }
-    @Override protected void onPause() {super.onPause(); if(launched) pausedAfterLaunch=true;}
-    @Override protected void onResume() {
-        super.onResume();
-        if(launched && pausedAfterLaunch) finish();
-    }
-    @Override protected void onDestroy() {
-        handler.removeCallbacks(timeout);
-        if(bound) {try{unbindService(connection);}catch(IllegalArgumentException ignored){}}
-        super.onDestroy();
-    }
+ private static final String WEB="https://ask-kokusu-1.vercel.app/";
+ private static final int SELECT_FILE=721, NOTIFY_PERMISSION=722;
+ private WebView web;
+ private ValueCallback<Uri[]> fileCallback;
+ private String permissionRequest;
+ private final Handler timer=new Handler(Looper.getMainLooper());
+ private final Runnable tick=new Runnable(){public void run(){DeviceNotifications.pollAsync(MainActivity.this);timer.postDelayed(this,15000);}};
+ private static boolean trusted(Uri u){return u!=null&&"https".equals(u.getScheme())&&"ask-kokusu-1.vercel.app".equals(u.getHost())&&(u.getPort()==-1||u.getPort()==443);}
+ private boolean trustedPage(){return web!=null&&web.getUrl()!=null&&trusted(Uri.parse(web.getUrl()));}
+ @Override protected void onCreate(Bundle state){
+  super.onCreate(state);
+  getWindow().setStatusBarColor(Color.rgb(249,246,255));getWindow().setNavigationBarColor(Color.rgb(249,246,255));
+  getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+  web=new WebView(this);web.setBackgroundColor(Color.rgb(249,246,255));setContentView(web);
+  if(Build.VERSION.SDK_INT>=30)web.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener(){public android.view.WindowInsets onApplyWindowInsets(View v,android.view.WindowInsets i){android.graphics.Insets b=i.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout()|android.view.WindowInsets.Type.ime());v.setPadding(b.left,b.top,b.right,b.bottom);return i;}});
+  WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setUserAgentString(s.getUserAgentString()+" AskKokusuAndroid/1.1");s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
+  WebView.setWebContentsDebuggingEnabled(false);
+  web.setWebViewClient(new WebViewClient(){
+   @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
+    Uri u=r.getUrl();
+    if("askkokosu-native".equals(u.getScheme())){if(r.isForMainFrame()&&trustedPage())bridge(u);return true;}
+    if(trusted(u))return false;
+    if(r.isForMainFrame()&&r.hasGesture()&&"https".equals(u.getScheme()))try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){Toast.makeText(MainActivity.this,"Bağlantı açılamadı.",Toast.LENGTH_SHORT).show();}
+    return true;
+   }
+   @Override public boolean shouldOverrideUrlLoading(WebView v,String u){return !trusted(Uri.parse(u));}
+  });
+  web.setWebChromeClient(new WebChromeClient(){
+   @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams p){
+    if(!trustedPage())return false;
+    if(fileCallback!=null)fileCallback.onReceiveValue(null);fileCallback=cb;
+    Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+    i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,p.getMode()==FileChooserParams.MODE_OPEN_MULTIPLE);
+    try{startActivityForResult(i,SELECT_FILE);return true;}catch(Exception e){fileCallback.onReceiveValue(null);fileCallback=null;return false;}
+   }
+  });
+  DeviceNotifications.channel(this);if(state==null||web.restoreState(state)==null)web.loadUrl(WEB);
+ }
+ private void bridge(Uri u){
+  String a=u.getHost(),id=u.getQueryParameter("id");if(id==null||!id.matches("[a-zA-Z0-9_-]{1,70}"))return;
+  if("permission".equals(a)){
+   if(DeviceNotifications.allowed(this)){reply(id,true,"");return;}
+   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){permissionRequest=id;requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},NOTIFY_PERMISSION);}
+   else reply(id,false,"Telefon ayarlarından Aşk Kokusu bildirimlerine izin ver.");
+  }else if("register".equals(a)){
+   String token=u.getQueryParameter("token"),cursor=u.getQueryParameter("cursor");
+   if(token==null||!token.matches("[a-f0-9]{64}")||!DeviceNotifications.allowed(this)){reply(id,false,"Bildirim izni veya cihaz anahtarı geçersiz.");return;}
+   DeviceNotifications.register(this,token,cursor);reply(id,true,"");
+  }else if("unregister".equals(a)){DeviceNotifications.unregister(this);reply(id,true,"");}
+  else if("status".equals(a))reply(id,DeviceNotifications.allowed(this)&&DeviceNotifications.enabled(this),"Bildirimler henüz açılmadı.");
+ }
+ private void reply(String id,boolean ok,String msg){
+  if(!trustedPage())return;
+  web.evaluateJavascript("window.dispatchEvent(new CustomEvent('askkokosu-native-result',{detail:{id:"+JSONObject.quote(id)+",ok:"+ok+",error:"+JSONObject.quote(msg)+"}}));",null);
+ }
+ @Override public void onRequestPermissionsResult(int n,String[] p,int[] r){super.onRequestPermissionsResult(n,p,r);if(n==NOTIFY_PERMISSION&&permissionRequest!=null){String id=permissionRequest;permissionRequest=null;reply(id,DeviceNotifications.allowed(this),"Bildirim izni verilmedi.");}}
+ @Override protected void onActivityResult(int n,int r,Intent data){
+  super.onActivityResult(n,r,data);if(n!=SELECT_FILE||fileCallback==null)return;
+  Uri[] uris=null;if(r==RESULT_OK&&data!=null){if(data.getClipData()!=null){uris=new Uri[data.getClipData().getItemCount()];for(int i=0;i<uris.length;i++)uris[i]=data.getClipData().getItemAt(i).getUri();}else if(data.getData()!=null)uris=new Uri[]{data.getData()};}
+  fileCallback.onReceiveValue(uris);fileCallback=null;
+ }
+ @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();timer.removeCallbacks(tick);timer.post(tick);}
+ @Override protected void onPause(){timer.removeCallbacks(tick);if(web!=null)web.onPause();super.onPause();}
+ @Override protected void onSaveInstanceState(Bundle b){if(web!=null)web.saveState(b);super.onSaveInstanceState(b);}
+ @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
+ @Override protected void onDestroy(){timer.removeCallbacks(tick);if(web!=null){web.destroy();web=null;}super.onDestroy();}
 }

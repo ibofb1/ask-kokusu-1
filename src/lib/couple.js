@@ -41,6 +41,7 @@ export function fromBase64(value){
   return Uint8Array.from(atob(text+'='.repeat((4-text.length%4)%4)),c=>c.charCodeAt(0))
 }
 export async function registerPush(userId,coupleId){
+  if(isAndroidApp())return registerAndroidPush(coupleId)
   if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)) throw new Error('Tarayıcın web bildirimlerini desteklemiyor.')
   const permission=await Notification.requestPermission()
   if(permission!=='granted')throw new Error('Tarayıcı ayarlarından bildirimlere izin vermelisin.')
@@ -58,6 +59,7 @@ export async function registerPush(userId,coupleId){
   return sub
 }
 export async function unlinkPush(){
+  if(isAndroidApp())return nativeRequest('unregister')
   if(!('serviceWorker' in navigator))return
   const registration=await navigator.serviceWorker.getRegistration()
   const sub=await registration?.pushManager.getSubscription()
@@ -65,4 +67,27 @@ export async function unlinkPush(){
   const {error}=await supabase.from('push_subscriptions').delete().eq('endpoint',sub.endpoint)
   if(error)throw error
   await sub.unsubscribe()
+}
+
+// Android app: native permission and device registration, not browser Web Push.
+export const isAndroidApp=()=>/AskKokusuAndroid\//.test(navigator.userAgent)
+function nativeRequest(action,params={}){
+  return new Promise((resolve,reject)=>{
+    const id=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('')
+    const clean=()=>{clearTimeout(timer);window.removeEventListener('askkokosu-native-result',receive)}
+    const receive=e=>{if(e.detail?.id!==id)return;clean();e.detail.ok?resolve(true):reject(new Error(e.detail.error||'Android bildirim işlemi başarısız.'))}
+    const timer=setTimeout(()=>{clean();reject(new Error('Android bildirim işlemi zaman aşımına uğradı.'))},60000)
+    window.addEventListener('askkokosu-native-result',receive)
+    window.location.href='askkokosu-native://'+action+'?'+new URLSearchParams({id,...params}).toString()
+  })
+}
+export const nativePushEnabled=()=>isAndroidApp()?nativeRequest('status').catch(()=>false):Promise.resolve(false)
+async function registerAndroidPush(coupleId){
+  await nativeRequest('permission')
+  if(await nativePushEnabled())return true
+  const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('')
+  const {data,error}=await supabase.functions.invoke('android-notifications',{body:{action:'register',token,couple_id:coupleId}})
+  if(error||!data?.cursor)throw new Error('Android bildirim kaydı yapılamadı.')
+  await nativeRequest('register',{token,cursor:data.cursor})
+  return true
 }

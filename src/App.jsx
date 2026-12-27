@@ -2,7 +2,7 @@ import React,{useEffect,useState,useCallback,useRef} from 'react'
 import {Heart,CalendarDays,Sparkles,PawPrint,Music2,Camera,Clock3,LockKeyhole,Bell,LogOut,Settings,Plus,Check,ArrowUpRight,Image,Gift,Utensils,Moon,Shirt,RefreshCw,CheckCircle2,Trash2,Film} from 'lucide-react'
 import {supabase} from './lib/supabase'
 import Movies from './Movies'
-import {dateParts,localDate,formatDate,timeLeft,petStats,invoke,registerPush} from './lib/couple'
+import {dateParts,localDate,formatDate,timeLeft,petStats,invoke,registerPush,isAndroidApp,nativePushEnabled} from './lib/couple'
 
 const nav=[['home','Ana Sayfa',Heart],['countdown','Kavuşma Sayacı',Clock3],['date','Özel Date',Camera],['activities','Aktiviteler',Music2],['movies','Filmler',Film],['tosi','Tosi',PawPrint],['us','Bizim Hikâyemiz',CalendarDays],['notifications','Bildirimler',Bell]]
 const prompts=['İlk buluşmamızdan en çok neyi hatırlıyorsun?','Birlikte gerçekleştirmek istediğin en güzel hayalin ne?','Bir sonraki buluşmamızda ne yapalım?']
@@ -83,7 +83,8 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
   const poll=setInterval(refresh,15000)
   const focus=()=>{if(Date.now()-lastSync.current>3000)refresh()}
   window.addEventListener('focus',focus)
-  if('serviceWorker'in navigator&&'Notification'in window&&Notification.permission==='granted')navigator.serviceWorker.getRegistration().then(r=>r?.pushManager.getSubscription()).then(s=>{if(active.current&&s)setPushEnabled(true)}).catch(()=>{})
+  if(isAndroidApp())nativePushEnabled().then(s=>{if(active.current)setPushEnabled(s)}).catch(()=>{})
+  else if('serviceWorker'in navigator&&'Notification'in window&&Notification.permission==='granted')navigator.serviceWorker.getRegistration().then(r=>r?.pushManager.getSubscription()).then(s=>{if(active.current&&s)setPushEnabled(true)}).catch(()=>{})
   return()=>{active.current=false;clearInterval(poll);window.removeEventListener('focus',focus);supabase.removeChannel(channel)}
  },[coupleId,uid,refresh])
  useEffect(()=>{if(tab!=='activities')return;loadEvents();const timer=setInterval(loadEvents,15*60*1000);return()=>clearInterval(timer)},[tab])
@@ -107,10 +108,10 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
    if(remaining>0)return
    const result=await invoke('miss')
    if(result.nextAllowedAt)setCooldown(Date.parse(result.nextAllowedAt))
-   setStatus(result.sent>0?'Özlem bildirimin gönderildi! 💜':result.recorded?'Özlemin ortak bildirim merkezine ulaştı. Telefon/PC bildirimi için sevgilinin izin vermesi gerekiyor. 💜':'Özlem kaydedilemedi.')
+   setStatus(result.sent>0?'Özlem bildirimin gönderildi! 💜':result.recorded?'Özlemin ortak bildirim merkezine ulaştı. Cihaz bildirimleri açıksa sevgiline iletilir. 💜':'Özlem kaydedilemedi.')
    await refresh()
  })
- const enablePush=()=>action('push',async()=>{await registerPush(uid,coupleId);setPushEnabled(true);setStatus('Bu cihazda bildirimler açıldı. 💜')})
+ const enablePush=()=>action('push',async()=>{await registerPush(uid,coupleId);setPushEnabled(true);setStatus(isAndroidApp()?'Android bildirimleri açıldı. Arka planda teslimat gecikebilir. 💜':'Bu cihazda bildirimler açıldı. 💜')})
  const saveName=()=>action('name',async()=>{
   const name=displayName.trim().slice(0,60)
   if(!name)throw Error('İsmini yazmalısın.')
