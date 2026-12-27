@@ -1,16 +1,17 @@
-# ask kokusu — başlangıç projesi
+# ask kokusu 💜
 
-Bu depo, PC ve Android tarayıcılarında çalışabilecek, kurulabilir PWA arayüzünün ilk iskeletidir.
+React + Vite, Supabase Auth, Postgres, Realtime, Storage ve Web Push kullanan özel çift uygulaması. Sohbet sistemi yoktur.
 
-## Çalıştırma
-1. Node.js LTS kurun.
-2. Bu klasörde `npm install` çalıştırın.
-3. `npm run dev` ile geliştirme sunucusunu başlatın.
+## Kurulum
+- `npm ci`, ardından `npm run dev`.
+- Vercel'de `VITE_SUPABASE_URL` ve `VITE_SUPABASE_ANON_KEY` değişkenleri mevcut projeyi göstermelidir. Yalnızca publishable/anon key kullanın.
+- Supabase ortamında `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (ve isteğe bağlı `VAPID_SUBJECT`) eşleşen anahtar çifti olarak tanımlanmalıdır. Gizli anahtarlar tarayıcıya/depoya yazılmaz. İstemci açık VAPID anahtarını oturum doğrulamalı status işlevinden alır.
+- `supabase/migrations/` altında canlı projeye uygulanmış ek migration'lar saklanır; mevcut eşleşme tablolarının üzerine çalışırlar. Boş proje kurulumu için ayrıca ilk çekirdek şema gerekir.
+- `supabase/functions/swift-handler/index.ts` yayınlanan API kaynağıdır. CORS, kullanıcı doğrulaması, atomik saatlik sınır, özel bildirim kaydı, etkinlik ilgisi, katalog önbelleği ve web push içerir.
 
-## Önemli durum
-Bu sürüm **arayüz prototipidir**. Gerçek kullanıcı hesapları, iki kişi arasında senkronizasyon, push bildirimleri, fotoğraf depolama, otomatik İstanbul etkinlik taraması ve kalıcı Tosi verisi henüz bağlı değildir. Bunlar için Supabase projesi, veritabanı tabloları, erişim kuralları, sunucu fonksiyonları ve bildirim/etkinlik kaynakları kurulmalıdır.
-
-`.env.example` dosyasını `.env` olarak kopyalayıp Supabase bilgileri girilmeden bulut bağlantısı aktif olmaz. Gerçek kullanıcı şifreleri veya gizli anahtarlar kaynak koda yazılmamalıdır.
-
-## Koruma yaklaşımı
-Uygulama sürümü ile kullanıcı verileri ayrı tutulmalıdır. Dağıtım sırasında veritabanı sıfırlanmamalı; şema değişiklikleri geriye uyumlu migration'larla yapılmalı ve düzenli yedek alınmalıdır.
+## Kullanım
+Her partner hesabında bildirim iznini **Bildirimleri Aç** düğmesinden vermelidir. Uygulama içi bildirim özel olarak saklanır; işletim sistemi bildirimi izin, geçerli VAPID çifti ve tarayıcı desteği gerektirir.
+Özel Date fotoğrafları private Storage bucket'ında, süreli imzalı bağlantılarla gösterilir. Diğer ortak özellikler Realtime ve 15 saniyelik yeniden kontrol ile senkronize edilir.
+Android veya masaüstü Chrome/Edge üzerinden tarayıcının uygulamayı yükleme menüsünden kurulabilir. İnternet gerekir. 
+Etkinlik kataloğu Aktiviteler açıldığında/yenilendiğinde Biletinial kaynaklarını kontrol eder; üç saatlik sunucu önbelleği kullanır. Kaynak erişilemiyorsa gösterilen bağlantılardan güncel veriyi kontrol edin veya kendi planınızı ekleyin. Listeleme tüm İstanbul etkinliklerini garanti etmez.
+Güncellemeler mevcut ortak hesabı ve buluşma tarihini silmez.

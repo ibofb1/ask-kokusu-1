@@ -1,410 +1,196 @@
+import React,{useEffect,useState,useCallback,useRef} from 'react'
+import {Heart,CalendarDays,Sparkles,PawPrint,Music2,Camera,Clock3,LockKeyhole,Bell,LogOut,Settings,Plus,Check,ArrowUpRight,Image,Gift,Utensils,Moon,Shirt,RefreshCw,CheckCircle2,Trash2} from 'lucide-react'
+import {supabase} from './lib/supabase'
+import {dateParts,localDate,formatDate,timeLeft,petStats,invoke,registerPush} from './lib/couple'
 
-import React, { useState, useEffect } from 'react'
-import {
-  Heart, CalendarDays, Sparkles, PawPrint, Music2,
-  Camera, Clock3, LockKeyhole, Cloud
-} from 'lucide-react'
-import { supabase, backendReady } from './lib/supabase'
-
-const initialMemories = [
-  {
-    date: 'Birlikte geçirdiğiniz güzel günler',
-    title: 'İlk anınızı buraya ekleyin',
-    note: 'Fotoğraflarınız ve notlarınız burada saklanacak.'
-  }
-]
-
-export default function App() {
-  const [tab, setTab] = useState('home')
-  const [meeting, setMeeting] = useState('')
-  const [coupleId, setCoupleId] = useState(null)
-  const [saving, setSaving] = useState(false)
-  const [message, setMessage] = useState('')
-  const [now, setNow] = useState(Date.now())
-  const [memories, setMemories] = useState(initialMemories)
-  const [activity, setActivity] = useState('')
-  const [wish, setWish] = useState(false)
-  const [fed, setFed] = useState(false)
-
-  const nav = [
-    ['home', 'Ana Sayfa', Heart],
-    ['date', 'Özel Date', Camera],
-    ['countdown', 'Kavuşma Sayacı', Clock3],
-    ['activities', 'Aktiviteler', Music2],
-    ['tosi', 'Tosi', PawPrint]
-  ]
-
-  // Ortak buluşma tarihini Supabase'den yükle
-  useEffect(() => {
-    if (!backendReady) return
-
-    let active = true
-
-    const loadMeeting = async () => {
-      const { data: { user }, error: userError } =
-        await supabase.auth.getUser()
-
-      if (userError || !user) {
-        if (active) setMessage('Hesap bilgisi alınamadı. Tekrar giriş yapın.')
-        return
-      }
-
-      const { data: membership, error: memberError } = await supabase
-        .from('couple_members')
-        .select('couple_id')
-        .eq('user_id', user.id)
-        .maybeSingle()
-
-      if (memberError || !membership) {
-        if (active) setMessage('Ortak hesabınız bulunamadı.')
-        return
-      }
-
-      if (!active) return
-
-      setCoupleId(membership.couple_id)
-
-      const { data, error } = await supabase
-        .from('shared_settings')
-        .select('meeting_date')
-        .eq('couple_id', membership.couple_id)
-        .maybeSingle()
-
-      if (error) {
-        if (active) setMessage('Tarih yüklenemedi: ' + error.message)
-        return
-      }
-
-      if (active && data?.meeting_date) {
-        setMeeting(data.meeting_date)
-      }
+const nav=[['home','Ana Sayfa',Heart],['countdown','Kavuşma Sayacı',Clock3],['date','Özel Date',Camera],['activities','Aktiviteler',Music2],['tosi','Tosi',PawPrint],['us','Bizim Hikâyemiz',CalendarDays],['notifications','Bildirimler',Bell]]
+const prompts=['İlk buluşmamızdan en çok neyi hatırlıyorsun?','Birlikte gerçekleştirmek istediğin en güzel hayalin ne?','Bir sonraki buluşmamızda ne yapalım?']
+const sources=[['Tiyatro','https://biletinial.com/tr-tr/tiyatro/istanbul'],['Konser','https://biletinial.com/tr-tr/muzik/istanbul'],['Sinema','https://biletinial.com/tr-tr/sinema/istanbul'],['Sergi ve atölye','https://kultur.istanbul/etkinlikler/']]
+const emptyMemory={title:'',note:'',memory_date:localDate(),file:null}
+const errText=e=>e?.message||'Bir hata oluştu.'
+function Countdown({meeting,now,small=false}){
+ const p=dateParts(meeting,now)
+ if(!p)return <div className="empty"><CalendarDays size={27}/><p>Henüz buluşma tarihi yok.</p></div>
+ return <><div className={'counter '+(small?'compact':'')}>{[[p.days,'Gün'],[p.hours,'Saat'],[p.minutes,'Dakika'],[p.seconds,'Saniye']].map(([val,label])=><div key={label}><strong>{String(val).padStart(2,'0')}</strong><small>{label}</small></div>)}</div><p className="love-line">{p.ms>0?'Az kaldı sevgilim… 💜':'Kavuşma gününüz geldi! 💗'}</p></>
+}
+function Cat({pet,stats}){
+ const hungry=stats.hunger>=55, sleeping=pet?.sleeping
+ return <div className={'cat-room '+(sleeping?'night':'')}>
+  <div className="room-star s1">✦</div><div className="room-star s2">♡</div><div className="room-star s3">✧</div>
+  <div className={'cat '+(hungry?'hungry':'')+(sleeping?' sleepy':'')} style={{'--bow':pet?.outfit==='Pembe'?'#e689b6':pet?.outfit==='Mavi'?'#7ba8df':'#a67bda'}}>
+   <div className="cat-ear left"/><div className="cat-ear right"/><div className="cat-tail"/><div className="cat-body"/><div className="cat-head"><span className="cat-eye left"/><span className="cat-eye right"/><span className="cat-blush left"/><span className="cat-blush right"/><span className="cat-nose"/><span className="cat-mouth"/></div><div className="cat-bow">♥</div><div className="cat-paw left"/><div className="cat-paw right"/>
+  </div>
+  <div className={'food-bowl '+(hungry?'empty-bowl':'')}>{hungry?'':'•••'}</div>
+  <div className="cat-speech">{sleeping?'Zzz…':hungry?'Biraz acıktım 🥺':'Çok mutluyum! 💜'}</div>
+ </div>
+}
+export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authError}){
+ const [tab,setTab]=useState('home'),[now,setNow]=useState(Date.now())
+ const [settings,setSettings]=useState({}),[meetingDraft,setMeetingDraft]=useState(null),[relationshipDraft,setRelationshipDraft]=useState(null)
+ const [pet,setPet]=useState(null),[memories,setMemories]=useState([]),[interests,setInterests]=useState([]),[plans,setPlans]=useState([]),[notifications,setNotifications]=useState([]),[cooldown,setCooldown]=useState(null),[profile,setProfile]=useState(null)
+ const [displayName,setDisplayName]=useState(''),[nameEditing,setNameEditing]=useState(false)
+ const [busy,setBusy]=useState(''),[status,setStatus]=useState(''),[dataError,setDataError]=useState(''),[synced,setSynced]=useState(false),[unread,setUnread]=useState(0)
+ const [pushEnabled,setPushEnabled]=useState(false),[showMemory,setShowMemory]=useState(false),[memory,setMemory]=useState(emptyMemory)
+ const [events,setEvents]=useState([]),[eventStatus,setEventStatus]=useState(''),[category,setCategory]=useState('Tümü'),[manual,setManual]=useState('')
+ const [planKind,setPlanKind]=useState('todo'),[planTitle,setPlanTitle]=useState(''),[planDate,setPlanDate]=useState('')
+ const runLock=useRef(false), active=useRef(true), syncRunning=useRef(false), lastSync=useRef(0)
+ const uid=user.id
+ useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[])
+ const refresh=useCallback(async()=>{
+  if(syncRunning.current)return
+  syncRunning.current=true
+  try{
+   const tasks=[
+    ['settings',supabase.from('shared_settings').select('*').eq('couple_id',coupleId).maybeSingle()],
+    ['pet',supabase.from('pet_state').select('*').eq('couple_id',coupleId).maybeSingle()],
+    ['memories',supabase.from('memories').select('*').eq('couple_id',coupleId).order('memory_date',{ascending:false}).order('created_at',{ascending:false})],
+    ['interests',supabase.from('activity_interests').select('*').eq('couple_id',coupleId).order('created_at',{ascending:false})],
+    ['plans',supabase.from('couple_plans').select('*').eq('couple_id',coupleId).order('created_at',{ascending:false})],
+    ['notifications',supabase.from('couple_notifications').select('*').eq('recipient_id',uid).order('created_at',{ascending:false}).limit(100)],
+    ['cooldown',supabase.from('miss_cooldowns').select('last_sent_at').eq('user_id',uid).maybeSingle()],
+    ['profile',supabase.from('profiles').select('username').eq('user_id',uid).maybeSingle()]
+   ]
+   const results=await Promise.all(tasks.map(async([name,task])=>[name,await task]))
+   if(!active.current)return
+   const errors=[]
+   for(const [name,r] of results){
+    if(r.error){errors.push(name);continue}
+    const d=r.data
+    if(name==='settings')setSettings(d||{})
+    if(name==='pet')setPet(d)
+    if(name==='interests')setInterests(d||[])
+    if(name==='plans')setPlans(d||[])
+    if(name==='notifications'){setNotifications(d||[]);setUnread((d||[]).filter(n=>!n.read_at).length)}
+    if(name==='cooldown')setCooldown(d?Date.parse(d.last_sent_at)+3600000:null)
+    if(name==='profile')setProfile(d)
+    if(name==='memories'){
+     const list=await Promise.all((d||[]).map(async m=>{if(!m.photo_path)return m;const {data}=await supabase.storage.from('couple-memories').createSignedUrl(m.photo_path,3600);return {...m,photoUrl:data?.signedUrl}}))
+     if(active.current)setMemories(list)
     }
-
-    loadMeeting()
-
-    // Diğer kişinin değiştirdiği tarihi düzenli kontrol et
-    const refresh = setInterval(async () => {
-      if (!active) return
-
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-
-      const { data: membership } = await supabase
-        .from('couple_members')
-        .select('couple_id')
-        .eq('user_id', user.id)
-        .maybeSingle()
-
-      if (!membership || !active) return
-
-      const { data } = await supabase
-        .from('shared_settings')
-        .select('meeting_date')
-        .eq('couple_id', membership.couple_id)
-        .maybeSingle()
-
-      if (active && data) {
-        setMeeting(data.meeting_date || '')
-      }
-    }, 5000)
-
-    return () => {
-      active = false
-      clearInterval(refresh)
+   }
+   setSynced(!errors.length)
+   setDataError(errors.length?'Bazı ortak veriler yüklenemedi. Bağlantınız yeniden denenecek.':'')
+   lastSync.current=Date.now()
+  }catch(e){if(active.current){setSynced(false);setDataError('Bağlantı kurulamadı. Yeniden denenecek.')}}finally{syncRunning.current=false}
+ },[coupleId,uid])
+ useEffect(()=>{
+  active.current=true;refresh()
+  const channel=supabase.channel('couple-'+coupleId+'-'+uid)
+  for(const table of ['shared_settings','pet_state','memories','activity_interests','couple_plans'])channel.on('postgres_changes',{event:'*',schema:'public',table,filter:'couple_id=eq.'+coupleId},refresh)
+  channel.on('postgres_changes',{event:'*',schema:'public',table:'couple_notifications',filter:'recipient_id=eq.'+uid},refresh)
+  channel.on('postgres_changes',{event:'*',schema:'public',table:'miss_cooldowns',filter:'user_id=eq.'+uid},refresh).subscribe()
+  const poll=setInterval(refresh,15000)
+  const focus=()=>{if(Date.now()-lastSync.current>3000)refresh()}
+  window.addEventListener('focus',focus)
+  if('serviceWorker'in navigator&&'Notification'in window&&Notification.permission==='granted')navigator.serviceWorker.getRegistration().then(r=>r?.pushManager.getSubscription()).then(s=>{if(active.current&&s)setPushEnabled(true)}).catch(()=>{})
+  return()=>{active.current=false;clearInterval(poll);window.removeEventListener('focus',focus);supabase.removeChannel(channel)}
+ },[coupleId,uid,refresh])
+ useEffect(()=>{if(tab!=='activities')return;loadEvents();const timer=setInterval(loadEvents,15*60*1000);return()=>clearInterval(timer)},[tab])
+ async function action(key,fn){
+  if(runLock.current)return
+  runLock.current=true;setBusy(key);setStatus('')
+  try{await fn()}catch(e){setStatus(errText(e));if(e.details?.nextAllowedAt)setCooldown(Date.parse(e.details.nextAllowedAt))}finally{setBusy('');runLock.current=false}
+ }
+ const stats=petStats(pet,now),remaining=Math.max(0,(cooldown||0)-now)
+ const meeting=settings.meeting_date||'',relationship=settings.relationship_start||''
+ const daysTogether=relationship?Math.max(0,Math.floor((Date.parse(localDate(now)+'T00:00:00+03:00')-Date.parse(relationship+'T00:00:00+03:00'))/86400000)):null
+ const anniversary=relationship?(()=>{let y=+localDate(now).slice(0,4);let md=relationship.slice(5);const candidate=year=>md==='02-29'&&new Date(Date.UTC(year,1,29)).getUTCMonth()!==1?year+'-02-28':year+'-'+md;let d=candidate(y);return d<localDate(now)?candidate(y+1):d})():''
+ const saveSetting=(field,value)=>action(field,async()=>{
+  const {error}=await supabase.from('shared_settings').upsert({couple_id:coupleId,[field]:value||null,updated_at:new Date().toISOString()},{onConflict:'couple_id'})
+  if(error)throw error
+  setSettings(x=>({...x,[field]:value||null}))
+  if(field==='meeting_date')setMeetingDraft(null);else setRelationshipDraft(null)
+  setStatus('İkiniz için kaydedildi. 💜')
+ })
+ const miss=()=>action('miss',async()=>{
+   if(remaining>0)return
+   const result=await invoke('miss')
+   if(result.nextAllowedAt)setCooldown(Date.parse(result.nextAllowedAt))
+   setStatus(result.sent>0?'Özlem bildirimin gönderildi! 💜':result.recorded?'Özlemin ortak bildirim merkezine ulaştı. Telefon/PC bildirimi için sevgilinin izin vermesi gerekiyor. 💜':'Özlem kaydedilemedi.')
+   await refresh()
+ })
+ const enablePush=()=>action('push',async()=>{await registerPush(uid,coupleId);setPushEnabled(true);setStatus('Bu cihazda bildirimler açıldı. 💜')})
+ const saveName=()=>action('name',async()=>{
+  const name=displayName.trim().slice(0,60)
+  if(!name)throw Error('İsmini yazmalısın.')
+  const {error}=await supabase.from('profiles').upsert({user_id:uid,username:name},{onConflict:'user_id'})
+  if(error)throw error
+  setProfile({username:name});setNameEditing(false);setStatus('İsmin kaydedildi. 💜')
+ })
+ const addMemory=e=>{e.preventDefault();action('memory',async()=>{
+   if(!memory.title.trim())throw Error('Anının başlığını yaz.')
+   let path=null
+   try{
+    if(memory.file){
+     if(!memory.file.type.startsWith('image/')||memory.file.size>10*1024*1024)throw Error('En fazla 10 MB boyutunda bir fotoğraf seç.')
+     const ext=(memory.file.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,8)
+     path=coupleId+'/'+crypto.randomUUID()+'.'+ext
+     const {error}=await supabase.storage.from('couple-memories').upload(path,memory.file,{contentType:memory.file.type})
+     if(error){path=null;throw error}
     }
-  }, [])
-
-  // Sayaç her saniye yenilensin
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
-
-  const saveMeeting = async () => {
-    if (!supabase || !coupleId || !meeting) {
-      setMessage('Önce bir buluşma tarihi seçmelisin.')
-      return
-    }
-
-    setSaving(true)
-    setMessage('')
-
-    const { error } = await supabase
-      .from('shared_settings')
-      .upsert(
-        {
-          couple_id: coupleId,
-          meeting_date: meeting,
-          updated_at: new Date().toISOString()
-        },
-        { onConflict: 'couple_id' }
-      )
-
-    setSaving(false)
-
-    if (error) {
-      setMessage('Kayıt başarısız: ' + error.message)
-    } else {
-      setMessage('Buluşma tarihiniz ikiniz için kaydedildi! 💜')
-    }
-  }
-
-  const addMemory = () => {
-    const title = prompt('Bu anının adı ne olsun?')
-    if (title) {
-      setMemories([
-        ...memories,
-        {
-          date: new Date().toLocaleDateString('tr-TR'),
-          title,
-          note: 'Yeni anınız 💜'
-        }
-      ])
-    }
-  }
-
-  const targetDate = meeting
-    ? new Date(meeting + 'T00:00:00').getTime()
-    : null
-
-  const remaining = targetDate
-    ? Math.max(0, targetDate - now)
-    : 0
-
-  const days = Math.floor(remaining / 86400000)
-  const hours = Math.floor((remaining % 86400000) / 3600000)
-  const minutes = Math.floor((remaining % 3600000) / 60000)
-  const seconds = Math.floor((remaining % 60000) / 1000)
-
-  return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-icon">💜</span>
-          <div><b>ask kokusu</b><small>iki kalp, tek hikâye</small></div>
-        </div>
-
-        <nav>
-          {nav.map(([id, label, Icon]) => (
-            <button
-              key={id}
-              className={tab === id ? 'active' : ''}
-              onClick={() => setTab(id)}
-            >
-              <Icon size={18} />{label}
-            </button>
-          ))}
-        </nav>
-
-        <div className="side-note">
-          Birbirinizden uzakta olsanız da aynı hikâyenin içindesiniz. ✨
-        </div>
-      </aside>
-
-      <main>
-        <header>
-          <div>
-            <span className="eyebrow">SİZİN KÜÇÜK DÜNYANIZ</span>
-            <h1>{nav.find(x => x[0] === tab)?.[1] || 'Ana Sayfa'}</h1>
-          </div>
-          <div className="avatar">💗</div>
-        </header>
-
-        {!backendReady && (
-          <div className="notice">
-            <Cloud size={17} /> Supabase bağlantısı bulunamadı.
-          </div>
-        )}
-
-        {tab === 'home' && (
-          <>
-            <section className="hero">
-              <div>
-                <span className="pill">♥ sadece ikinize özel</span>
-                <h2>Mesafeler var,<br />ama biz <em>birlikteyiz.</em></h2>
-                <p>Her gün birbirinize biraz daha yakın.</p>
-                <button className="primary" onClick={() => setWish(!wish)}>
-                  <Heart size={17} fill="currentColor" /> Seni Özledim
-                </button>
-                {wish && (
-                  <p className="inline-success">Özlem mesajı 💜</p>
-                )}
-              </div>
-              <div className="hero-art">💌<span>♡</span></div>
-            </section>
-
-            <div className="grid two">
-              <article className="panel">
-                <div className="panel-head">
-                  <span className="iconbox"><CalendarDays /></span>
-                  <span className="muted">BİR SONRAKİ BULUŞMA</span>
-                </div>
-                <h3>
-                  {meeting
-                    ? new Date(meeting + 'T00:00:00').toLocaleDateString(
-                        'tr-TR',
-                        { day: 'numeric', month: 'long', year: 'numeric' }
-                      )
-                    : 'Henüz tarih yok'}
-                </h3>
-                <p>Az kaldı sevgilim… 💜</p>
-                <button className="subtle" onClick={() => setTab('countdown')}>
-                  Tarihi belirle
-                </button>
-              </article>
-
-              <article className="panel">
-                <div className="panel-head">
-                  <span className="iconbox pink"><PawPrint /></span>
-                  <span className="muted">ORTAK DOSTUNUZ</span>
-                </div>
-                <h3>Tosi</h3>
-                <p>
-                  {fed
-                    ? 'Tosi tok ve mutlu! 🥰'
-                    : 'Tosi mama kabının yanında seni bekliyor.'}
-                </p>
-                <button className="subtle" onClick={() => setTab('tosi')}>
-                  Tosi'yi gör
-                </button>
-              </article>
-            </div>
-          </>
-        )}
-
-        {tab === 'countdown' && (
-          <section className="panel wide">
-            <div className="big-emoji">🗓️</div>
-            <h2>Kavuşma Sayacı</h2>
-            <p>Bir sonraki buluşma tarihinizi belirleyin.</p>
-
-            <input
-              type="date"
-              value={meeting}
-              onChange={e => {
-                setMeeting(e.target.value)
-                setMessage('')
-              }}
-            />
-
-            <button
-              className="primary"
-              onClick={saveMeeting}
-              disabled={saving || !coupleId}
-            >
-              {saving ? 'Kaydediliyor...' : '💜 Tarihi ikimiz için kaydet'}
-            </button>
-
-            {message && <p className="love-line">{message}</p>}
-
-            {meeting && (
-              <>
-                <p className="love-line">
-                  {remaining > 0
-                    ? 'Kavuşmanıza kalan süre 💗'
-                    : 'Kavuşma gününüz geldi! 💗'}
-                </p>
-
-                <div className="grid two">
-                  {[
-                    [days, 'GÜN'],
-                    [hours, 'SAAT'],
-                    [minutes, 'DAKİKA'],
-                    [seconds, 'SANİYE']
-                  ].map(([value, label]) => (
-                    <article className="panel" key={label}>
-                      <h2>{value}</h2>
-                      <p className="muted">{label}</p>
-                    </article>
-                  ))}
-                </div>
-              </>
-            )}
-
-            {!coupleId && backendReady && (
-              <p className="muted">Ortak hesabınız yükleniyor...</p>
-            )}
-          </section>
-        )}
-
-        {tab === 'date' && (
-          <section className="panel wide">
-            <div className="section-row">
-              <div>
-                <h2>Biriktirdiğiniz anılar</h2>
-                <p>Güzel günlerinizi burada saklayın.</p>
-              </div>
-              <button className="primary" onClick={addMemory}>+ Anı ekle</button>
-            </div>
-            {memories.map((m, i) => (
-              <div className="memory" key={i}>
-                <div className="memory-pic">📷</div>
-                <div>
-                  <b>{m.title}</b>
-                  <p>{m.date}</p>
-                  <small>{m.note}</small>
-                </div>
-              </div>
-            ))}
-          </section>
-        )}
-
-        {tab === 'activities' && (
-          <section className="panel wide">
-            <h2>Birlikte gitmek istedikleriniz</h2>
-            <p>İstanbul'daki etkinlikler bu alanda listelenecek.</p>
-            <div className="activity-placeholder">
-              <Sparkles />
-              <b>Etkinlik keşfi</b>
-              <span>
-                Canlı etkinlik kaynakları ve otomatik güncelleme sonraki aşamada eklenecek.
-              </span>
-            </div>
-            <div className="activity-add">
-              <input
-                placeholder="Aklınızdaki etkinlik..."
-                value={activity}
-                onChange={e => setActivity(e.target.value)}
-              />
-              <button
-                className="primary"
-                onClick={() => {
-                  if (activity.trim()) {
-                    alert(activity + ' — istek ön izlemesi')
-                    setActivity('')
-                  }
-                }}
-              >
-                Gitmek istiyorum
-              </button>
-            </div>
-          </section>
-        )}
-
-        {tab === 'tosi' && (
-          <section className="panel wide tosi">
-            <div className="tosi-face">🐻</div>
-            <h2>Tosi</h2>
-            <p>
-              {fed
-                ? 'Karnı doydu, çok mutlu!'
-                : 'Biraz acıktı… Mama kabının yanında bekliyor.'}
-            </p>
-            <div className="meter">
-              <span style={{ width: fed ? '100%' : '28%' }} />
-            </div>
-            <button className="primary" onClick={() => setFed(!fed)}>
-              🍓 Tosi'yi besle
-            </button>
-            <small>Bu özellik şimdilik görsel ön izlemedir.</small>
-          </section>
-        )}
-
-        <footer>
-          <LockKeyhole size={14} />
-          Özel alanınız • Güvenli ortak kullanım
-        </footer>
-      </main>
-    </div>
-  )
+    const {error}=await supabase.from('memories').insert({couple_id:coupleId,title:memory.title.trim(),note:memory.note.trim(),memory_date:memory.memory_date||null,photo_path:path})
+    if(error)throw error
+    setMemory({...emptyMemory,memory_date:localDate()});setShowMemory(false);setStatus('Anınız ikiniz için saklandı. 💜');await refresh()
+   }catch(e){if(path)await supabase.storage.from('couple-memories').remove([path]);throw e}
+ })}
+ async function loadEvents(){
+  setEventStatus('Etkinlikler kontrol ediliyor…')
+  try{const data=await invoke('events');setEvents(data.events||[]);setEventStatus(data.stale?'Bazı kaynaklar şu anda okunamadı. Kaynak bağlantılarından kontrol edebilirsin.':data.refreshed_at?'Son tarama: '+new Date(data.refreshed_at).toLocaleString('tr-TR'):'Henüz güncel etkinlik bulunamadı.')}
+  catch(e){setEventStatus('Etkinlik kaynağına ulaşılamadı. Kaynaklara aşağıdan göz atabilir veya kendi etkinliğini ekleyebilirsin.')}
+ }
+ const interested=(event)=>action('interest',async()=>{
+  const result=await invoke('activity',{title:event.title,url:event.url,date:event.date,category:event.category})
+  setManual('');setStatus(result.sent?'Sevgiline bildirim gönderildi. 💜':result.recorded?'İsteğin sevgilinin bildirim merkezine eklendi. 💜':'İsteğin kaydedildi. 💜')
+  await refresh()
+ })
+ const feed=()=>action('feed',async()=>{const {data,error}=await supabase.rpc('feed_tosi',{p_couple:coupleId});if(error)throw error;setPet(data);setStatus('Tosi’nin karnı doydu! 💜');await refresh()})
+ const petUpdate=(patch,message)=>action('pet',async()=>{const {error}=await supabase.from('pet_state').upsert({couple_id:coupleId,...patch,updated_at:new Date().toISOString()},{onConflict:'couple_id'});if(error)throw error;setPet(x=>({...x,...patch}));setStatus(message);await refresh()})
+ const addPlan=e=>{e.preventDefault();action('plan',async()=>{
+  if(!planTitle.trim())throw Error('Başlık gerekli.')
+  const {error}=await supabase.from('couple_plans').insert({couple_id:coupleId,kind:planKind,title:planTitle.trim(),due_date:planKind==='special_date'?planDate||null:null})
+  if(error)throw error
+  setPlanTitle('');setPlanDate('');await refresh()
+ })}
+ const togglePlan=p=>action('plan',async()=>{const {error}=await supabase.from('couple_plans').update({done:!p.done}).eq('id',p.id);if(error)throw error;await refresh()})
+ const readAll=()=>action('read',async()=>{const {error}=await supabase.from('couple_notifications').update({read_at:new Date().toISOString()}).eq('recipient_id',uid).is('read_at',null);if(error)throw error;await refresh()})
+ const groups=Object.values(interests.reduce((acc,item)=>{const key=item.activity_key||item.activity_name;const entry=acc[key]||(acc[key]={...item,people:[]});if(!entry.people.includes(item.interested_by))entry.people.push(item.interested_by);return acc},{}))
+ const selectedEvents=events.filter(e=>category==='Tümü'||e.category===category)
+ const switchTab=(id)=>{setTab(id);setStatus('')}
+ return <div className="shell">
+  <aside className="sidebar"><div className="brand"><span className="brand-icon">💜</span><div><b>ask kokusu</b><small>iki kalp, tek hikâye</small></div></div>
+   <nav>{nav.map(([id,label,Icon])=><button key={id} className={tab===id?'active':''} onClick={()=>switchTab(id)}><Icon size={18}/>{label}{id==='notifications'&&unread>0&&<span className="unread">{unread}</span>}</button>)}</nav>
+   <div className="side-note"><span className={synced?'sync-dot':'sync-dot offline'}/>{synced?'Ortak dünyanız bağlı':'Bağlantı kontrol ediliyor'}<p>Birbirinizden uzakta olsanız da aynı hikâyenin içindesiniz. ✨</p></div>
+   <div className="side-actions"><button className="subtle" onClick={onInvite}><Gift size={14}/> Davet kodu</button><button className="subtle" onClick={onLogout}><LogOut size={14}/> Çıkış</button></div>
+  </aside>
+  <main><header><div><h1>{nav.find(n=>n[0]===tab)?.[1]}</h1><p className="head-sub">İkinizin küçük dünyası</p></div><button className="avatar" title="İsmini düzenle" onClick={()=>{setDisplayName(profile?.username||'');setNameEditing(x=>!x)}}>{profile?.username?.slice(0,1).toUpperCase()||'💗'}</button></header>
+  {nameEditing&&<section className="panel profile-form"><label>Bildirimlerde görünecek ismin</label><div className="actions"><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="İsmin" maxLength={60}/><button className="primary" disabled={!!busy} onClick={saveName}>Kaydet</button></div></section>}
+  {(inviteMessage||authError)&&<p className="notice">{authError||inviteMessage}</p>}
+  {dataError&&<p className="notice">{dataError}</p>}
+  {status&&<p className="feedback" role="status">{status}</p>}
+  {tab==='home'&&<>
+   <section className="hero"><div><span className="pill">♥ sadece ikinize özel</span><h2>Mesafeler var,<br/>ama biz <em>birlikteyiz.</em></h2><p>Her gün birbirinize biraz daha yakın.</p>
+    <div className="actions"><button className="primary" disabled={!!busy||remaining>0} onClick={miss}><Heart size={17} fill="currentColor"/>Seni Özledim</button><button className="subtle" onClick={enablePush} disabled={!!busy}><Bell size={16}/>{pushEnabled?'Bildirimleri kontrol et':'Bildirimleri Aç'}</button></div>
+    <p className="cooldown">{timeLeft(remaining)}</p></div><div className="hero-art">💌<span>♡</span></div></section>
+   <div className="grid two"><article className="panel"><div className="panel-head"><span className="iconbox"><CalendarDays/></span><span className="muted">BİR SONRAKİ BULUŞMA</span></div><h3>{meeting?formatDate(meeting):'Tarihinizi belirleyin'}</h3><Countdown meeting={meeting} now={now} small/><button className="subtle" onClick={()=>switchTab('countdown')}>Tarihi belirle</button></article>
+   <article className="panel"><div className="panel-head"><span className="iconbox pink"><PawPrint/></span><span className="muted">ORTAK DOSTUNUZ</span></div><h3>Tosi</h3><p>{stats.hunger>=55?'Tosi biraz acıkmış.':'Tosi tok ve mutlu!'} 💜</p><Cat pet={pet} stats={stats}/><button className="subtle" onClick={()=>switchTab('tosi')}>Tosi’yi gör</button></article></div>
+  </>}
+  {tab==='countdown'&&<section className="panel wide"><div className="big-emoji">🗓️</div><h2>Kavuşma Sayacı</h2><p>Bir sonraki buluşma tarihinizi belirleyin. Tarih olmadan sayaç başlamaz.</p><div className="actions"><input aria-label="Buluşma tarihi" type="date" value={meetingDraft??meeting} onChange={e=>setMeetingDraft(e.target.value)}/><button className="primary" disabled={!!busy||!(meetingDraft??meeting)} onClick={()=>saveSetting('meeting_date',meetingDraft??meeting)}>İkimiz için kaydet</button>{meeting&&<button className="subtle" disabled={!!busy} onClick={()=>saveSetting('meeting_date',null)}>Tarihi kaldır</button>}</div><Countdown meeting={meeting} now={now}/></section>}
+  {tab==='date'&&<section className="panel wide"><div className="section-row"><div><h2>Biriktirdiğiniz anılar</h2><p>Fotoğraflarınız yalnızca ortak dünyanızda görünür.</p></div><button className="primary" onClick={()=>setShowMemory(x=>!x)}><Plus size={16}/>Anı ekle</button></div>
+   {showMemory&&<form className="edit-form" onSubmit={addMemory}><label>Başlık<input required maxLength={160} value={memory.title} onChange={e=>setMemory(x=>({...x,title:e.target.value}))}/></label><label>Tarih<input type="date" value={memory.memory_date} onChange={e=>setMemory(x=>({...x,memory_date:e.target.value}))}/></label><label>Not<textarea rows="3" maxLength={1000} value={memory.note} onChange={e=>setMemory(x=>({...x,note:e.target.value}))}/></label><label>Fotoğraf<input type="file" accept="image/*" onChange={e=>setMemory(x=>({...x,file:e.target.files?.[0]||null}))}/></label><button className="primary" disabled={!!busy}>{busy==='memory'?'Kaydediliyor…':'Anıyı sakla'}</button></form>}
+   {!memories.length&&!showMemory&&<div className="empty"><Camera size={32}/><h3>İlk anınızı ekleyin</h3><p>Birlikte çekildiğiniz fotoğraflar burada kalacak.</p></div>}
+   <div className="memory-grid">{memories.map(m=><article className="memory-card" key={m.id}>{m.photoUrl?<a href={m.photoUrl} target="_blank" rel="noreferrer"><img src={m.photoUrl} alt={m.title}/></a>:<div className="photo-placeholder"><Image size={32}/></div>}<div><small>{formatDate(m.memory_date)}</small><h3>{m.title}</h3><p>{m.note}</p></div></article>)}</div>
+  </section>}
+  {tab==='activities'&&<section className="panel wide"><div className="section-row"><div><h2>İstanbul'da birlikte</h2><p>Konserler, tiyatrolar, filmler ve yeni planlar.</p></div><button className="subtle" onClick={loadEvents}><RefreshCw size={15}/>Yenile</button></div>
+  <div className="filters">{['Tümü','Konser','Tiyatro','Sinema'].map(c=><button key={c} className={category===c?'primary':'subtle'} onClick={()=>setCategory(c)}>{c}</button>)}</div><p className="small-note">{eventStatus}</p>
+  {selectedEvents.length>0?<div className="event-grid">{selectedEvents.map(e=>{const mine=interests.some(i=>i.interested_by===uid&&i.activity_key===e.key.slice(0,256));return <article className="event-card" key={e.key}><div className="event-icon">{e.category==='Konser'?'🎤':e.category==='Tiyatro'?'🎭':'🎬'}</div><div><small>{e.category} · {e.source}</small><h3>{e.title}</h3><p>{[e.date,e.venue,e.price&&'Başlangıç '+e.price].filter(Boolean).join(' · ')||'Tarih ve fiyat için kaynağa bakın.'}</p><div className="actions"><button className="primary" disabled={!!busy||mine} onClick={()=>interested(e)}>{mine?<Check size={15}/>:<Heart size={15}/>} {mine?'İstiyorum':'Gitmek istiyorum'}</button><a className="text-link" href={e.url} target="_blank" rel="noreferrer">Detay <ArrowUpRight size={14}/></a></div></div></article>})}</div>:<div className="empty"><Music2 size={30}/><p>Bu kategoride okunabilen etkinlik yok.</p></div>}
+  <div className="source-links">{sources.map(([label,url])=><a href={url} key={url} target="_blank" rel="noreferrer">{label} <ArrowUpRight size={13}/></a>)}</div>
+  <h3>Kendiniz bir etkinlik ekleyin</h3><form className="activity-add" onSubmit={e=>{e.preventDefault();interested({title:manual,category:'Diğer'})}}><input required value={manual} onChange={e=>setManual(e.target.value)} maxLength={180} placeholder="Gitmek istediğin etkinliğin adı"/><button className="primary" disabled={!!busy||!manual.trim()}>Gitmek istiyorum</button></form>
+  <h3>Ortak planlarınız</h3>{groups.length?groups.map(e=><div className="list-row" key={e.activity_key||e.id}><div><b>{e.activity_name}</b><p>{e.activity_date||e.category}</p></div><span className="tag">{e.people.length>1?'İkiniz de istiyorsunuz 💜':e.people.includes(uid)?'Sen istiyorsun':'Sevgilin istiyor'}</span>{!e.people.includes(uid)&&<button className="subtle" disabled={!!busy} onClick={()=>interested({title:e.activity_name,url:e.activity_url,date:e.activity_date,category:e.category})}>Ben de!</button>}</div>):<p>Henüz ortak planınız yok.</p>}
+  </section>}
+  {tab==='tosi'&&<section className="panel wide tosi"><h2>Tosi</h2><Cat pet={pet} stats={stats}/><p>{pet?.sleeping?'Tosi uyuyor…':stats.hunger>=55?'Biraz acıktı, mama kabının yanında bekliyor.':'Karnı tok, çok mutlu!'}</p><div className="meter-label"><span>Tokluk</span><b>%{stats.fullness}</b></div><div className="meter"><span style={{width:stats.fullness+'%'}}/></div><div className="meter-label"><span>Mutluluk</span><b>%{stats.happiness}</b></div><div className="meter"><span style={{width:stats.happiness+'%',background:'#e296c3'}}/></div>
+   <div className="pet-actions"><button className="primary" disabled={!!busy} onClick={feed}><Utensils size={17}/>Besle</button><button className="subtle" disabled={!!busy} onClick={()=>petUpdate({happiness:Math.min(100,(pet?.happiness??70)+10)},'Tosi sevgini hissetti! 💜')}><Heart size={17}/>Sevgi göster</button><button className="subtle" disabled={!!busy} onClick={()=>petUpdate({sleeping:!pet?.sleeping},pet?.sleeping?'Tosi uyandı.':'Tosi uyuyor.')}><Moon size={17}/>{pet?.sleeping?'Uyandır':'Uyut'}</button></div><label className="outfit"><Shirt size={17}/>Aksesuar <select value={pet?.outfit||'Lavanta'} disabled={!!busy} onChange={e=>petUpdate({outfit:e.target.value},'Tosi’nin aksesuarı değişti.')}><option>Lavanta</option><option>Pembe</option><option>Mavi</option></select></label><small>İki hesabınız aynı Tosi ile ilgilenir.</small>
+  </section>}
+  {tab==='us'&&<><section className="panel wide"><h2>Bizim hikâyemiz</h2><p>İlişkinizin başladığı günü kaydedin.</p><div className="actions"><input type="date" aria-label="İlişkinizin başladığı tarih" max={localDate(now)} value={relationshipDraft??relationship} onChange={e=>setRelationshipDraft(e.target.value)}/><button className="primary" disabled={!!busy||!(relationshipDraft??relationship)} onClick={()=>saveSetting('relationship_start',relationshipDraft??relationship)}>Kaydet</button></div>{daysTogether!==null&&<><h3 className="day-count">{daysTogether} gündür birlikte 💜</h3><p>Bir sonraki yıl dönümünüz: {formatDate(anniversary)}</p><Countdown meeting={anniversary} now={now} small/></>}</section><section className="panel wide"><h2>Birlikte yapacaklarımız</h2><form className="edit-form" onSubmit={addPlan}><label>Tür<select value={planKind} onChange={e=>setPlanKind(e.target.value)}><option value="todo">Yapılacaklar</option><option value="special_date">Önemli gün</option><option value="question">Birbirinize özel soru</option></select></label><label>Başlık<input required maxLength={300} value={planTitle} onChange={e=>setPlanTitle(e.target.value)}/></label>{planKind==='special_date'&&<label>Tarih<input required type="date" value={planDate} onChange={e=>setPlanDate(e.target.value)}/></label>}{planKind==='question'&&<div className="filters">{prompts.map(s=><button key={s} type="button" className="subtle" onClick={()=>setPlanTitle(s)}>{s}</button>)}</div>}<button className="primary" disabled={!!busy}>Ekle</button></form>{plans.map(p=><div className="list-row" key={p.id}><button className="check-button" onClick={()=>togglePlan(p)} aria-label="Tamamlandı olarak işaretle" disabled={!!busy}>{p.done?<CheckCircle2/>:<span className="check-empty"/>}</button><div style={{flex:1}}><b className={p.done?'done':''}>{p.title}</b><p>{p.kind==='special_date'?formatDate(p.due_date):p.kind==='question'?'Birbirinize özel soru':'Yapılacaklar'}</p></div><button className="subtle" title="Kaldır" onClick={()=>{if(confirm('Bu kaydı ortak listenizden kaldırmak istiyor musunuz?'))action('plan',async()=>{const {error}=await supabase.from('couple_plans').delete().eq('id',p.id);if(error)throw error;await refresh()})}}><Trash2 size={15}/></button></div>)}</section></>}
+  {tab==='notifications'&&<section className="panel wide"><div className="section-row"><div><h2>Bildirimler</h2><p>Özlem ve etkinlik istekleriniz burada saklanır.</p></div><button className="subtle" onClick={readAll} disabled={!unread||!!busy}>Tümünü okundu yap</button></div><button className="primary" onClick={enablePush} disabled={!!busy}><Bell size={16}/>{pushEnabled?'Cihaz bildirimlerini kontrol et':'Bu cihazda bildirimleri aç'}</button>{notifications.length?notifications.map(n=><div key={n.id} className={'notification-row '+(!n.read_at?'new':'')}><span className="iconbox">{n.kind==='miss'?<Heart/>:<Music2/>}</span><div><b>{n.title}</b><p>{n.body}</p><small>{new Date(n.created_at).toLocaleString('tr-TR')}</small></div>{!n.read_at&&<span className="sync-dot"/>}</div>):<div className="empty"><Bell size={32}/><p>Henüz yeni bildirim yok.</p></div>}</section>}
+  <footer><LockKeyhole size={14}/> Özel alanınız • Ortak dünyanız</footer></main></div>
 }

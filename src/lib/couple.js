@@ -1,0 +1,68 @@
+import { supabase } from './supabase'
+export const dayMs = 86400000
+export function dateParts(value, now=Date.now()) {
+  if (!value) return null
+  const t=Date.parse(value+'T00:00:00+03:00')
+  if (!Number.isFinite(t)) return null
+  const ms=Math.max(0,t-now)
+  return {ms,days:Math.floor(ms/dayMs),hours:Math.floor(ms/3600000)%24,minutes:Math.floor(ms/60000)%60,seconds:Math.floor(ms/1000)%60}
+}
+export function localDate(now=Date.now()){
+  return new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now))
+}
+export function formatDate(v){
+  if(!v)return 'Tarih belirlenmedi'
+  return new Date(v+'T12:00:00+03:00').toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Istanbul'})
+}
+export function timeLeft(ms){
+  if(ms<=0)return 'Özlem hakkın hazır'
+  const seconds=Math.ceil(ms/1000)
+  return Math.floor(seconds/60)+' dk '+String(seconds%60).padStart(2,'0')+' sn'
+}
+export function petStats(pet,now=Date.now()){
+  const hours=pet?Math.max(0,(now-Date.parse(pet.last_fed_at))/3600000):0
+  const hunger=Math.min(100,Math.round((pet?.hunger_level??30)+hours*5))
+  const happiness=Math.max(0,Math.min(100,(pet?.happiness??70)-Math.floor(hours*3)))
+  return {hunger,happiness,fullness:100-hunger}
+}
+export async function invoke(action,body={}){
+  const {data,error}=await supabase.functions.invoke('swift-handler',{body:{action,...body}})
+  if(error){
+    let details
+    try {details=await error.context?.json()}catch{}
+    const err=new Error(details?.error||error.message||'Sunucuya ulaşılamadı')
+    err.details=details
+    throw err
+  }
+  return data
+}
+export function fromBase64(value){
+  const text=value.replace(/-/g,'+').replace(/_/g,'/')
+  return Uint8Array.from(atob(text+'='.repeat((4-text.length%4)%4)),c=>c.charCodeAt(0))
+}
+export async function registerPush(userId,coupleId){
+  if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)) throw new Error('Tarayıcın web bildirimlerini desteklemiyor.')
+  const permission=await Notification.requestPermission()
+  if(permission!=='granted')throw new Error('Tarayıcı ayarlarından bildirimlere izin vermelisin.')
+  const config=await invoke('status')
+  if(!config.publicKey||!config.pushConfigured)throw new Error('Bildirim anahtarları sunucuda henüz hazır değil.')
+  const key=fromBase64(config.publicKey)
+  await navigator.serviceWorker.register('/sw.js')
+  const registration=await navigator.serviceWorker.ready
+  let sub=await registration.pushManager.getSubscription()
+  const existing=sub?.options?.applicationServerKey
+  if(sub&&existing&&String(new Uint8Array(existing))!==String(key)){await sub.unsubscribe();sub=null}
+  if(!sub)sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key})
+  const {error}=await supabase.from('push_subscriptions').upsert({user_id:userId,couple_id:coupleId,endpoint:sub.endpoint,subscription:sub.toJSON()},{onConflict:'endpoint'})
+  if(error)throw error
+  return sub
+}
+export async function unlinkPush(){
+  if(!('serviceWorker' in navigator))return
+  const registration=await navigator.serviceWorker.getRegistration()
+  const sub=await registration?.pushManager.getSubscription()
+  if(!sub)return
+  const {error}=await supabase.from('push_subscriptions').delete().eq('endpoint',sub.endpoint)
+  if(error)throw error
+  await sub.unsubscribe()
+}

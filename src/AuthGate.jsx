@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import App from './App'
+import { unlinkPush } from './lib/couple'
 
 export default function AuthGate() {
   const [session, setSession] = useState(null)
@@ -32,45 +33,33 @@ export default function AuthGate() {
       setLoading(false)
       return
     }
-
-    let mounted = true
-
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!mounted) return
+    let mounted=true
+    supabase.auth.getSession().then(({data,error})=>{
+      if(!mounted)return
+      if(error)setError(error.message)
       setSession(data.session)
-
-      if (data.session?.user) {
-        try {
-          await loadCouple(data.session.user)
-        } catch (err) {
-          setError(err.message)
-        }
-      }
-
-      if (mounted) setLoading(false)
+      setLoading(false)
     })
-
-    const { data: listener } = supabase.auth.onAuthStateChange(
-      async (_event, newSession) => {
-        if (!mounted) return
-        setSession(newSession)
-        setCoupleId(null)
-
-        if (newSession?.user) {
-          try {
-            await loadCouple(newSession.user)
-          } catch (err) {
-            setError(err.message)
-          }
-        }
-      }
-    )
-
-    return () => {
-      mounted = false
-      listener.subscription.unsubscribe()
-    }
+    const {data:listener}=supabase.auth.onAuthStateChange((_event,nextSession)=>{
+      if(mounted)setSession(nextSession)
+    })
+    return ()=>{mounted=false;listener.subscription.unsubscribe()}
   }, [])
+
+  const userId=session?.user?.id
+  const [membershipLoading,setMembershipLoading]=useState(false)
+  useEffect(()=>{
+    if(!userId){setCoupleId(null);return}
+    let active=true
+    setMembershipLoading(true)
+    supabase.from('couple_members').select('couple_id').eq('user_id',userId).maybeSingle().then(({data,error})=>{
+      if(!active)return
+      if(error)setError(error.message)
+      else setCoupleId(data?.couple_id||null)
+      setMembershipLoading(false)
+    })
+    return()=>{active=false}
+  },[userId])
 
   async function handleAuth(e) {
     e.preventDefault()
@@ -153,6 +142,10 @@ export default function AuthGate() {
   }
 
   async function logout() {
+    try {await unlinkPush()} catch (err) {
+      setError('Cihaz bildirimi kapatılamadı: '+err.message)
+      return
+    }
     await supabase.auth.signOut()
     setSession(null)
     setCoupleId(null)
@@ -191,7 +184,7 @@ export default function AuthGate() {
     marginTop: '8px'
   }
 
-  if (loading) return <div style={panel}>Yükleniyor… 💜</div>
+  if (loading || (session && membershipLoading)) return <div style={panel}>Yükleniyor… 💜</div>
 
   if (!supabase) return <div style={panel}>{error}</div>
 
@@ -265,36 +258,6 @@ export default function AuthGate() {
     )
   }
 
-  return (
-    <>
-      <App />
-<button onClick={createInvite} disabled={busy} style={{
-  position: 'fixed', bottom: 60, right: 12,
-  zIndex: 1000, padding: '12px 16px',
-  border: 0, borderRadius: 12,
-  background: '#9565a9', color: 'white',
-  cursor: 'pointer'
-}}>
-  💜 Sevgilime davet kodu oluştur
-</button>
-
-{message && (
-  <div style={{
-    position: 'fixed', bottom: 110, right: 12,
-    background: 'white', padding: 16,
-    borderRadius: 12, zIndex: 1000
-  }}>
-    {message}
-  </div>
-)}
-
-{error && <p style={{position:'fixed',bottom:150,right:12,color:'red',zIndex:1000}}>{error}</p>}
-      <button onClick={logout} style={{
-        position: 'fixed', bottom: 12, right: 12,
-        zIndex: 1000, padding: '9px 13px',
-        border: 0, borderRadius: 10, background: '#9565a9',
-        color: 'white', cursor: 'pointer'
-      }}>Çıkış yap</button>
-    </>
-  )
+  return <App key={userId+'-'+coupleId} user={session.user} coupleId={coupleId} onLogout={logout} onInvite={createInvite}
+    inviteMessage={message} authError={error}/>
 }
