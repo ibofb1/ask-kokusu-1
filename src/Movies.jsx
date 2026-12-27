@@ -1,17 +1,18 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react'
 import {Film,Search,Plus,Check,Star,MessageSquare,ArrowUpRight,Trash2,RefreshCw,Clock3,Heart} from 'lucide-react'
 import {supabase} from './lib/supabase'
-import {manualMovie,safePoster,safeSource,searchMovies} from './lib/movieSearch'
+import {manualMovie,safePoster,safeSource,searchMovies,resolveSavedMoviePosters} from './lib/movieSearch'
 
 const NAMES=['İbo','Su']
 const who=(members,id)=>NAMES[members.findIndex(m=>m.user_id===id)]||'Partner'
 const yearOf=y=>y?String(y):''
 const dateOf=v=>v?new Date(v).toLocaleDateString('tr-TR',{day:'numeric',month:'short',year:'numeric',timeZone:'Europe/Istanbul'}):''
-function Poster({url,title}){
- const [failed,setFailed]=useState(false)
- useEffect(()=>setFailed(false),[url])
- const safe=safePoster(url)
- return <div className="film-poster">{safe&&!failed?<img src={safe} alt={title+' afişi'} loading="lazy" onError={()=>setFailed(true)}/>:<Film strokeWidth={1.5} size={29}/>}</div>
+function Poster({url,fallback,title}){
+ const [failed,setFailed]=useState([])
+ useEffect(()=>setFailed([]),[url,fallback])
+ const safe=[safePoster(url),safePoster(fallback)].find(x=>x&&!failed.includes(x))
+ const label=safe?.includes('images.metahub.space')?'MetaHub afişi':'Wikimedia Commons afişi'
+ return <div className="film-poster">{safe?<img src={safe} alt={title+' afişi'} title={label} loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailed(prev=>[...prev,safe])}/>:<Film strokeWidth={1.5} size={29}/>}</div>
 }
 function ReviewForm({movie,review,onSave,onCancel,busy}){
  const [rating,setRating]=useState(review?.rating??null)
@@ -25,6 +26,7 @@ function ReviewForm({movie,review,onSave,onCancel,busy}){
 export default function Movies({user,coupleId}){
  const uid=user.id
  const [mode,setMode]=useState('watchlist'),[movies,setMovies]=useState([]),[reviews,setReviews]=useState([]),[members,setMembers]=useState([])
+ const [coverByMovie,setCoverByMovie]=useState({})
  const [loading,setLoading]=useState(true),[dataError,setDataError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[editing,setEditing]=useState(null)
  const [query,setQuery]=useState(''),[results,setResults]=useState([]),[searching,setSearching]=useState(false),[searched,setSearched]=useState(false),[searchError,setSearchError]=useState('')
  const [showManual,setShowManual]=useState(false),[manualTitle,setManualTitle]=useState(''),[manualYear,setManualYear]=useState('')
@@ -54,6 +56,15 @@ export default function Movies({user,coupleId}){
   window.addEventListener('focus',focus)
   return()=>{mounted.current=false;abort.current?.abort();clearInterval(timer);window.removeEventListener('focus',focus);supabase.removeChannel(channel)}
  },[coupleId,uid,refresh])
+ const missingCoverKey=JSON.stringify(movies.filter(m=>!safePoster(m.poster_url)).map(m=>[m.id,m.film_key,m.title,m.release_year]).sort((a,b)=>a[0].localeCompare(b[0])))
+ useEffect(()=>{
+  if(missingCoverKey==='[]')return
+  const controller=new AbortController()
+  resolveSavedMoviePosters(movies,controller.signal).then(found=>{
+   if(!controller.signal.aborted&&mounted.current)setCoverByMovie(prev=>({...prev,...found}))
+  }).catch(()=>{})
+  return()=>controller.abort()
+ },[missingCoverKey])
  async function perform(fn){
   if(lock.current)return
   lock.current=true;setBusy(true);setMessage('')
@@ -105,7 +116,7 @@ export default function Movies({user,coupleId}){
   <form className="film-search" onSubmit={search}><div className="film-search-field"><Search size={19}/><input aria-label="Film ara" value={query} onChange={e=>setQuery(e.target.value)} maxLength={120} placeholder="Film adı ara… örn. Yıldızlararası"/></div><button className="primary" disabled={searching||query.trim().length<2}>{searching?'Aranıyor…':'Ara'}</button></form>
   {searched&&<section className="film-search-results">
    <div className="section-row"><h3>Arama sonuçları</h3><button className="subtle" onClick={()=>{abort.current?.abort();setSearched(false);setSearching(false)}}>Kapat</button></div>
-   {searching?<p className="small-note" role="status">Film kataloğu taranıyor…</p>:searchError?<p className="notice">{searchError}</p>:!results.length?<p>Film bulunamadı. Farklı adla arayabilir veya elle ekleyebilirsin.</p>:<div className="film-result-grid">{results.map(f=><article className="film-result" key={f.key}><Poster url={f.poster} title={f.title}/><div className="film-details"><b>{f.title}</b><p>{[f.original,yearOf(f.year),f.genre].filter(Boolean).join(' · ')||'Film'}</p>{savedKeys.has(f.key)?<span className="tag"><Check size={13}/> Listede</span>:<div className="actions"><button className="primary" disabled={busy} onClick={()=>add(f,'watchlist')}><Plus size={14}/> İzlemek istiyorum</button><button className="subtle" disabled={busy} onClick={()=>add(f,'watched')}><Check size={14}/> İzledik</button></div>}<a className="text-link film-source" href={f.source} target="_blank" rel="noreferrer">Wikidata <ArrowUpRight size={12}/></a></div></article>)}</div>}
+   {searching?<p className="small-note" role="status">Film kataloğu taranıyor…</p>:searchError?<p className="notice">{searchError}</p>:!results.length?<p>Film bulunamadı. Farklı adla arayabilir veya elle ekleyebilirsin.</p>:<div className="film-result-grid">{results.map(f=><article className="film-result" key={f.key}><Poster url={f.poster} fallback={f.posterFallback} title={f.title}/><div className="film-details"><b>{f.title}</b><p>{[f.original,yearOf(f.year),f.genre].filter(Boolean).join(' · ')||'Film'}</p>{savedKeys.has(f.key)?<span className="tag"><Check size={13}/> Listede</span>:<div className="actions"><button className="primary" disabled={busy} onClick={()=>add(f,'watchlist')}><Plus size={14}/> İzlemek istiyorum</button><button className="subtle" disabled={busy} onClick={()=>add(f,'watched')}><Check size={14}/> İzledik</button></div>}<a className="text-link film-source" href={f.source} target="_blank" rel="noreferrer">Wikidata <ArrowUpRight size={12}/></a></div></article>)}</div>}
   </section>}
   <button className="film-manual-link" onClick={()=>setShowManual(x=>!x)}><Plus size={15}/> Film bulamadın mı? Elle ekle</button>
   {showManual&&<form className="edit-form film-manual" onSubmit={e=>{e.preventDefault();add(manualMovie(manualTitle,manualYear),'watchlist')}}><label>Film adı<input required maxLength={180} value={manualTitle} onChange={e=>setManualTitle(e.target.value)}/></label><label>Yapım yılı (isteğe bağlı)<input type="number" min="1870" max="2200" value={manualYear} onChange={e=>setManualYear(e.target.value)}/></label><button disabled={busy||!manualTitle.trim()} className="primary">İzleme listesine ekle</button></form>}
@@ -115,7 +126,7 @@ export default function Movies({user,coupleId}){
   {loading?<p className="small-note">Ortak listeniz yükleniyor…</p>:!shown.length?<div className="empty"><Film size={35}/><h3>{mode==='watchlist'?'İlk film gecenizi planlayın':'Henüz izlediğiniz film yok'}</h3><p>{mode==='watchlist'?'Yukarıdan bir film aratıp listeye ekleyin.':'İzleme listesindeki bir filmi izledik olarak işaretleyin.'}</p></div>:<div className="film-list">{shown.map(movie=>{
     const all=reviews.filter(r=>r.movie_id===movie.id),own=all.find(r=>r.user_id===uid),ratings=all.filter(r=>r.rating!==null).map(r=>r.rating)
     const avg=ratings.length?(ratings.reduce((a,b)=>a+b,0)/ratings.length).toFixed(1).replace(/\.0$/,''):null
-    return <article className="film-card" key={movie.id}><div className="film-card-top"><Poster url={movie.poster_url} title={movie.title}/><div className="film-details"><h3>{movie.title}</h3><p>{[yearOf(movie.release_year),movie.genre].filter(Boolean).join(' · ')||'Film'}</p><small>{mode==='watched'?(movie.watched_at?'İzlendi: '+dateOf(movie.watched_at):'İzlendi'):'Ekleyen: '+who(members,movie.added_by)}</small>{safeSource(movie.source_url)&&<a className="text-link film-source" href={safeSource(movie.source_url)} target="_blank" rel="noreferrer">Film bilgisi <ArrowUpRight size={12}/></a>}<div className="actions">{mode==='watchlist'?<><button className="primary" disabled={busy} onClick={()=>changeStatus(movie,'watched')}><Check size={15}/> İzledik</button>{movie.added_by===uid&&all.length===0&&<button className="subtle" title="Listeden kaldır" aria-label={movie.title+' listeden kaldır'} disabled={busy} onClick={()=>{if(confirm('Bu filmi izleme listesinden kaldırmak istiyor musun?'))remove(movie)}}><Trash2 size={15}/></button>}</>:<><button className="subtle" disabled={busy} onClick={()=>setEditing(editing===movie.id?null:movie.id)}><Star size={15}/> {own?'Puanı ve yorumu düzenle':'Puan ver / yorum yaz'}</button>{avg&&<span className="film-average"><Star size={14} fill="currentColor"/> {avg}/10 · {ratings.length===2?'Ortak ortalama':'Verilen puan'}</span>}</>}</div></div></div>
+    return <article className="film-card" key={movie.id}><div className="film-card-top"><Poster url={safePoster(movie.poster_url)||coverByMovie[movie.id]?.poster} fallback={coverByMovie[movie.id]?.fallback} title={movie.title}/><div className="film-details"><h3>{movie.title}</h3><p>{[yearOf(movie.release_year),movie.genre].filter(Boolean).join(' · ')||'Film'}</p><small>{mode==='watched'?(movie.watched_at?'İzlendi: '+dateOf(movie.watched_at):'İzlendi'):'Ekleyen: '+who(members,movie.added_by)}</small>{safeSource(movie.source_url)&&<a className="text-link film-source" href={safeSource(movie.source_url)} target="_blank" rel="noreferrer">Film bilgisi <ArrowUpRight size={12}/></a>}<div className="actions">{mode==='watchlist'?<><button className="primary" disabled={busy} onClick={()=>changeStatus(movie,'watched')}><Check size={15}/> İzledik</button>{movie.added_by===uid&&all.length===0&&<button className="subtle" title="Listeden kaldır" aria-label={movie.title+' listeden kaldır'} disabled={busy} onClick={()=>{if(confirm('Bu filmi izleme listesinden kaldırmak istiyor musun?'))remove(movie)}}><Trash2 size={15}/></button>}</>:<><button className="subtle" disabled={busy} onClick={()=>setEditing(editing===movie.id?null:movie.id)}><Star size={15}/> {own?'Puanı ve yorumu düzenle':'Puan ver / yorum yaz'}</button>{avg&&<span className="film-average"><Star size={14} fill="currentColor"/> {avg}/10 · {ratings.length===2?'Ortak ortalama':'Verilen puan'}</span>}</>}</div></div></div>
      {mode==='watched'&&<div className="film-reviews">{NAMES.map((name,i)=>{
       const id=members[i]?.user_id,review=all.find(r=>r.user_id===id)
       return <div className={'film-review '+(id===uid?'mine':'')} key={name}><div className="film-review-head"><span className={'film-initial '+(i===1?'su':'')}>{name.slice(0,1)}</span><b>{name}</b><span className="film-rating">{review?.rating? <><Star size={14} fill="currentColor"/> {review.rating}/10</>: 'Henüz puan yok'}</span></div>{review?.comment?<p>{review.comment}</p>:<p className="small-note"><MessageSquare size={13}/> Henüz yorum yok</p>}</div>
@@ -123,6 +134,6 @@ export default function Movies({user,coupleId}){
      {mode==='watched'&&editing===movie.id&&<ReviewForm key={movie.id} movie={movie} review={own} busy={busy} onSave={saveReview} onCancel={()=>setEditing(null)}/>}
     </article>
    })}</div>}
-  <p className="film-footnote">Film kataloğu: Wikidata · Puanlar ve yorumlar yalnızca ortak dünyanızda görünür.</p>
+  <p className="film-footnote">Film kataloğu: Wikidata · Afişler: MetaHub / Wikimedia Commons · Puanlar ve yorumlar yalnızca ortak dünyanızda görünür.</p>
  </section>
 }

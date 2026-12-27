@@ -11,18 +11,31 @@ export function isFilm(entity){
  const description=(entity?.descriptions?.tr?.value||'')+' '+(entity?.descriptions?.en?.value||'')
  return /\b(?:film|movie|feature film|short film|documentary)\b|filmi|belgesel/i.test(description)&&!/film series|film festival|film studio|film company|film soundtrack|film müziği|film serisi|film festivali|film şirketi/i.test(description)&&entries(entity,'P577').length>0
 }
+export const imdbPoster=id=>typeof id==='string'&&/^tt\d{7,12}$/.test(id)?'https://images.metahub.space/poster/medium/'+id+'/img':null
+export function posterForEntity(entity){
+ const imdb=entries(entity,'P345').find(x=>imdbPoster(x))
+ const commons=entries(entity,'P3383').find(x=>typeof x==='string'&&/\.(png|jpe?g|webp|gif)$/i.test(x))
+ const fallback=commons?'https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(commons)+'?width=240':null
+ return {poster:imdbPoster(imdb)||fallback,fallback:imdb?fallback:null}
+}
 export function toMovie(entity){
  if(!entity||!isFilm(entity))return null
  const title=label(entity)
  if(!title)return null
  const years=entries(entity,'P577').map(x=>Number(x?.time?.match(/^\+?(\d{4})-/)?.[1])).filter(n=>n>=1870&&n<=2200)
- const poster=entries(entity,'P3383').find(x=>typeof x==='string'&&/\.(png|jpe?g|webp|gif)$/i.test(x))
+ const artwork=posterForEntity(entity)
  const original=entity.labels?.en?.value
- return {key:'wikidata:'+entity.id,title,original:original&&original!==title?original:'',year:years.length?Math.min(...years):null,genre:'',genreId:entries(entity,'P136')[0]?.id||null,poster:poster?'https://commons.wikimedia.org/wiki/Special:FilePath/'+encodeURIComponent(poster)+'?width=240':null,source:'https://www.wikidata.org/wiki/'+entity.id}
+ return {key:'wikidata:'+entity.id,title,original:original&&original!==title?original:'',year:years.length?Math.min(...years):null,genre:'',genreId:entries(entity,'P136')[0]?.id||null,poster:artwork.poster,posterFallback:artwork.fallback,source:'https://www.wikidata.org/wiki/'+entity.id}
 }
 export const manualMovie=(title,year)=>({key:'manual:'+title.trim().toLocaleLowerCase('tr-TR').replace(/\s+/g,' ')+'|'+(year||''),title:title.trim(),year:year?Number(year):null,genre:'',poster:null,source:null})
 export function safePoster(url){
- try{const u=new URL(url);return u.protocol==='https:'&&u.hostname==='commons.wikimedia.org'&&u.pathname.startsWith('/wiki/Special:FilePath/')?u.href:null}catch{return null}
+ try{
+  const u=new URL(url)
+  if(u.protocol!=='https:'||u.username||u.password||u.port)return null
+  if(u.hostname==='images.metahub.space'&&/^\/poster\/(?:small|medium|large)\/tt\d{7,12}\/img$/.test(u.pathname))return u.origin+u.pathname
+  if(u.hostname==='commons.wikimedia.org'&&u.pathname.startsWith('/wiki/Special:FilePath/'))return u.href
+  return null
+ }catch{return null}
 }
 export function safeSource(url){
  try{const u=new URL(url);return u.protocol==='https:'&&u.hostname==='www.wikidata.org'&&/^\/wiki\/Q\d+$/.test(u.pathname)?u.href:null}catch{return null}
@@ -52,4 +65,38 @@ export async function searchMovies(query,signal,fetcher=fetch){
   catch(e){if(signal?.aborted)throw e}
  }
  return films
+}
+
+
+const folded=value=>(value||'').normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g,'').replace(/ı/g,'i').replace(/[^\p{L}\p{N}]+/gu,'').trim()
+/** Resolve cover art for older entries without writing anything to the shared database. */
+export async function resolveSavedMoviePosters(movies,signal,fetcher=fetch){
+ const missing=movies.filter(m=>!safePoster(m.poster_url))
+ const byId=new Map()
+ const manual=[]
+ for(const m of missing){
+  const id=m.film_key?.match(/^wikidata:(Q\d+)$/)?.[1]
+  if(id){if(!byId.has(id))byId.set(id,[]);byId.get(id).push(m.id)}
+  else manual.push(m)
+ }
+ const result={}
+ const ids=[...byId.keys()]
+ for(let i=0;i<ids.length;i+=40){
+  if(signal?.aborted)throw new DOMException('Aborted','AbortError')
+  const data=await api({action:'wbgetentities',ids:ids.slice(i,i+40).join('|'),props:'claims'},signal,fetcher)
+  for(const id of ids.slice(i,i+40)){
+   const {poster,fallback}=posterForEntity(data.entities?.[id])
+   if(poster)for(const movieId of byId.get(id))result[movieId]={poster,fallback}
+  }
+ }
+ // Match manually entered titles only when the catalog has an unambiguous title/year match.
+ for(let i=0;i<manual.length;i+=3){
+  await Promise.allSettled(manual.slice(i,i+3).map(async m=>{
+   if(signal?.aborted)return
+   const matches=(await searchMovies(m.title,signal,fetcher)).filter(f=>folded(f.title)===folded(m.title)||folded(f.original)===folded(m.title)).filter(f=>!m.release_year||f.year===m.release_year)
+   if(matches.length===1&&matches[0].poster)result[m.id]={poster:matches[0].poster,fallback:matches[0].posterFallback}
+  }))
+ }
+ if(signal?.aborted)throw new DOMException('Aborted','AbortError')
+ return result
 }
