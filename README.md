@@ -25,3 +25,6 @@ Film afişleri Wikidata'daki IMDb kimliğinden MetaHub'ın herkese açık poster
 ## Canlı konum ve iPhone
 Konum sekmesinde paylaşım yalnızca kullanıcı kendi düğmesine bastığında başlar. Yaklaşık 15 saniyede güncellenir; eşleşen partner 5 saniyede bir son konumu kontrol eder. Uygulama arka plana geçtiğinde paylaşım durur ve son konum silinmeye çalışılır. Sunucu, bağlantı kesildiğinde satırı 90 saniye sonra gizler; dakikalık cron işi zaman aşımına uğrayan satırları temizler. Konum geçmişi yoktur. Konumu üçüncü taraf OpenStreetMap haritasında göstermek isteğe bağlıdır.
 iPhone/iPad iOS/iPadOS 16.4+ için Safari üzerinden Paylaş → Ana Ekrana Ekle → Web Uygulaması Olarak Aç. Tosi simgesinden açıp Bildirimleri Aç'a dokunun; geçerli web push aboneliği varsa uygulama kapalıyken de sistem bildirimi alınabilir. Bu ücretsiz web uygulaması kurulumudur, App Store dağıtımı değildir.
+
+## Android anlık bildirim (1.3.0)
+Firebase Cloud Messaging (FCM) SDK desteği ve sunucu tarafında özel bildirim belirteci kaydı eklenmiştir. FCM sadece bir uyandırma sinyali gönderir; bildirim içeriği Supabase'den alınır. Gönderici hesabı gizli anahtarı ve Android yapılandırma anahtarı henüz tanımlı değilse 15 saniyelik ön plan kontrolü ve işletim sistemi yönetimli arka plan kontrolü çalışmaya devam eder. Kurulum için android-app/README.md dosyasına bakın.

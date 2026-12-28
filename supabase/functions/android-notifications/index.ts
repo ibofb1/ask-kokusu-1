@@ -33,13 +33,29 @@ Deno.serve(async(req)=>{
       const {error}=await admin.from("android_notification_devices").delete().eq("token_hash",tokenHash);
       if(error)throw error;return out({ok:true});
     }
-    if(body.action!=="poll")return out({error:"Geçersiz işlem"},400);
+    if(body.action!=="poll"&&body.action!=="bind_fcm"&&body.action!=="fcm_config")return out({error:"Geçersiz işlem"},400);
     const {data:device,error}=await admin.from("android_notification_devices").select("user_id,couple_id,created_at,expires_at").eq("token_hash",tokenHash).maybeSingle();
     if(error)throw error;
     if(!device||Date.parse(device.expires_at)<=Date.now())return out({error:"Cihaz kaydı bulunamadı"},401);
     const {data:membership,error:memError}=await admin.from("couple_members").select("user_id").eq("user_id",device.user_id).eq("couple_id",device.couple_id).maybeSingle();
     if(memError)throw memError;
     if(!membership)return out({error:"Eşleşme sona erdi"},403);
+    if(body.action==="fcm_config"){
+      const key=Deno.env.get("FCM_ANDROID_API_KEY");
+      const ready=!!Deno.env.get("FCM_SERVICE_ACCOUNT_JSON")&&typeof key==="string"&&/^AIza[A-Za-z0-9_-]{30,60}$/.test(key);
+      return out({fcm_ready:ready,api_key:ready?key:null});
+    }
+    if(body.action==="bind_fcm"){
+      const fcm=body.fcm_token;
+      if(typeof fcm!=="string"||fcm.length<20||fcm.length>1024||/\s/.test(fcm))return out({error:"Geçersiz FCM kaydı"},400);
+      // An installation may change accounts. The latest verified device credential owns this delivery token.
+      const {error:clearError}=await admin.from("android_notification_devices").update({fcm_token:null}).eq("fcm_token",fcm).neq("token_hash",tokenHash);
+      if(clearError)throw clearError;
+      const {data:bound,error:bindError}=await admin.from("android_notification_devices").update({fcm_token:fcm,expires_at:new Date(Date.now()+90*86400000).toISOString()}).eq("token_hash",tokenHash).gt("expires_at",new Date().toISOString()).select("token_hash").maybeSingle();
+      if(bindError)throw bindError;
+      if(!bound)return out({error:"Cihaz kaydı sona erdi"},401);
+      return out({ok:true,fcm_ready:!!Deno.env.get("FCM_SERVICE_ACCOUNT_JSON")});
+    }
     // A device token can read ONLY new notifications for the verified recipient in its original couple.
     let query=admin.from("couple_notifications").select("id,title,body,created_at").eq("recipient_id",device.user_id).eq("couple_id",device.couple_id).is("read_at",null).gte("created_at",device.created_at);
     if(typeof body.cursor==="string"&&stamp.test(body.cursor)&&Number.isFinite(Date.parse(body.cursor))){

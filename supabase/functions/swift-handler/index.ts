@@ -3,7 +3,9 @@ import * as webpushModule from "npm:web-push@3.6.7";
 
 const push = (webpushModule as any).default ?? webpushModule;
 const cors = {
-  "Access-Control-Allow-Origin":"*",
+  "Access-Control-Allow-Origin":"https://ask-kokusu-1.vercel.app",
+  "Vary":"Origin",
+  "Cache-Control":"no-store",
   "Access-Control-Allow-Headers":"authorization,x-client-info,apikey,content-type",
   "Access-Control-Allow-Methods":"POST,OPTIONS"
 };
@@ -69,6 +71,49 @@ async function catalog(admin: any) {
   }
   return {events:cached?.events??[],refreshed_at:cached?.refreshed_at??null,stale:true};
 }
+// Firebase HTTP v1. Private key lives only in the Edge Function secret store.
+const projectId="ask-kokusu-ibosu-2026";
+let fcmAccess:{value:string,expires:number}|null=null;
+const b64=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes)).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
+const enc=(data:unknown)=>b64(new TextEncoder().encode(JSON.stringify(data)));
+async function accessToken(){
+  if(fcmAccess&&fcmAccess.expires>Date.now()+300000)return fcmAccess.value;
+  const raw=Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
+  if(!raw)throw Error("FCM is not configured");
+  const sa=JSON.parse(raw);
+  if(sa.project_id!==projectId||typeof sa.client_email!=="string"||typeof sa.private_key!=="string")throw Error("FCM credential mismatch");
+  const pem=sa.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,"");
+  const key=await crypto.subtle.importKey("pkcs8",Uint8Array.from(atob(pem),x=>x.charCodeAt(0)),{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
+  const now=Math.floor(Date.now()/1000);
+  const unsigned=enc({alg:"RS256",typ:"JWT"})+"."+enc({iss:sa.client_email,scope:"https://www.googleapis.com/auth/firebase.messaging",aud:"https://oauth2.googleapis.com/token",iat:now,exp:now+3600});
+  const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,new TextEncoder().encode(unsigned));
+  const resp=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion:unsigned+"."+b64(new Uint8Array(signature))}),signal:AbortSignal.timeout(9000)});
+  if(!resp.ok)throw Error("FCM authorization failed");
+  const data=await resp.json();
+  if(typeof data.access_token!=="string")throw Error("FCM authorization response invalid");
+  fcmAccess={value:data.access_token,expires:Date.now()+(Number(data.expires_in)||3600)*1000};
+  return fcmAccess.value;
+}
+async function deliverFcm(admin:any,recipient:string,notification:any){
+  const fcmReady=!!Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
+  if(!fcmReady||!recipient||!notification)return {fcmReady,fcmSent:0,fcmDevices:0};
+  try{
+    const {data:rows,error}=await admin.from("android_notification_devices").select("token_hash,fcm_token").eq("user_id",recipient).eq("couple_id",notification.couple_id).gt("expires_at",new Date().toISOString()).not("fcm_token","is",null).limit(10);
+    if(error)throw error;
+    const devices=rows?.length??0;
+    if(!devices)return {fcmReady,fcmSent:0,fcmDevices:0};
+    const access=await accessToken();
+    const results=await Promise.allSettled(rows.map(async(row:any)=>{
+      const resp=await fetch("https://fcm.googleapis.com/v1/projects/"+projectId+"/messages:send",{method:"POST",headers:{"Authorization":"Bearer "+access,"Content-Type":"application/json"},body:JSON.stringify({message:{token:row.fcm_token,data:{kind:"partner-notification"},android:{priority:"HIGH",ttl:"3600s",collapse_key:"ask-kokusu-notification"}}}),signal:AbortSignal.timeout(9000)});
+      if(!resp.ok){
+        const v=await resp.json().catch(()=>({}));
+        if(v.error?.details?.some((d:any)=>d.errorCode==="UNREGISTERED"))await admin.from("android_notification_devices").update({fcm_token:null}).eq("token_hash",row.token_hash).eq("fcm_token",row.fcm_token);
+        throw Error("FCM send failed");
+      }
+    }));
+    return {fcmReady,fcmSent:results.filter((r:any)=>r.status==="fulfilled").length,fcmDevices:devices};
+  }catch{console.error("Native FCM delivery unavailable");return {fcmReady,fcmSent:0,fcmDevices:0};}
+}
 async function deliver(admin:any,recipient:string,notification:any) {
   if(!recipient||!notification)return {sent:0,devices:0,pushReady:false};
   const {data:subs,error}=await admin.from("push_subscriptions").select("subscription").eq("user_id",recipient).eq("couple_id",notification.couple_id);
@@ -106,7 +151,7 @@ Deno.serve(async (req:Request)=>{
     if(body.action==="status"){
       const {data}=await admin.from("miss_cooldowns").select("last_sent_at").eq("user_id",user.id).maybeSingle();
       const publicKey=Deno.env.get("VAPID_PUBLIC_KEY");
-      return reply({publicKey:publicKey||null,pushConfigured:!!(publicKey&&Deno.env.get("VAPID_PRIVATE_KEY")),nextAllowedAt:data?new Date(Date.parse(data.last_sent_at)+3600000).toISOString():null});
+      return reply({publicKey:publicKey||null,pushConfigured:!!(publicKey&&Deno.env.get("VAPID_PRIVATE_KEY")),fcmReady:!!Deno.env.get("FCM_SERVICE_ACCOUNT_JSON"),nextAllowedAt:data?new Date(Date.parse(data.last_sent_at)+3600000).toISOString():null});
     }
     if(body.action==="events")return reply(await catalog(admin));
     const {data:profile}=await admin.from("profiles").select("username").eq("user_id",user.id).maybeSingle();
@@ -133,7 +178,7 @@ Deno.serve(async (req:Request)=>{
       const {data}=await admin.from("couple_notifications").select("id,couple_id,title,body").eq("id",result.notification_id).maybeSingle();
       notification=data;
     }
-    const delivery=await deliver(admin,result?.partner_id,notification);
-    return reply({success:true,recorded:!!result?.notification_id,nextAllowedAt:result?.next_allowed_at??null,...delivery});
+    const [delivery,nativeDelivery]=await Promise.all([deliver(admin,result?.partner_id,notification),deliverFcm(admin,result?.partner_id,notification)]);
+    return reply({success:true,recorded:!!result?.notification_id,nextAllowedAt:result?.next_allowed_at??null,...delivery,...nativeDelivery});
   }catch(err){console.error("Request failed",(err as any)?.code??"error");return reply({error:"İşlem tamamlanamadı. Tekrar deneyin."},500);}
 });

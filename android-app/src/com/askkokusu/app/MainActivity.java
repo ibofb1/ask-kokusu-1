@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
   web=new WebView(this);web.setBackgroundColor(Color.rgb(249,246,255));setContentView(web);
   if(Build.VERSION.SDK_INT>=30)web.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener(){public android.view.WindowInsets onApplyWindowInsets(View v,android.view.WindowInsets i){android.graphics.Insets b=i.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout()|android.view.WindowInsets.Type.ime());v.setPadding(b.left,b.top,b.right,b.bottom);return i;}});
-  WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setGeolocationEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setUserAgentString(s.getUserAgentString()+" AskKokusuAndroid/1.2");s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
+  WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setGeolocationEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setUserAgentString(s.getUserAgentString()+" AskKokusuAndroid/1.3");s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
   WebView.setWebContentsDebuggingEnabled(false);
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
@@ -75,6 +75,7 @@ public final class MainActivity extends Activity {
    if(token==null||!token.matches("[a-f0-9]{64}")||!DeviceNotifications.allowed(this)){reply(id,false,"Bildirim izni veya cihaz anahtarı geçersiz.");return;}
    DeviceNotifications.register(this,token,cursor);reply(id,true,"");
   }else if("unregister".equals(a)){DeviceNotifications.unregister(this);reply(id,true,"");}
+  else if("fcm-status".equals(a))DeviceNotifications.refreshFcm(this,ready->runOnUiThread(()->reply(id,ready,"Anlık bildirim henüz hazır değil.")));
   else if("status".equals(a))reply(id,DeviceNotifications.allowed(this)&&DeviceNotifications.enabled(this),"Bildirimler henüz açılmadı.");
  }
  private void reply(String id,boolean ok,String msg){
@@ -92,7 +93,7 @@ public final class MainActivity extends Activity {
   Uri[] uris=null;if(r==RESULT_OK&&data!=null){if(data.getClipData()!=null){uris=new Uri[data.getClipData().getItemCount()];for(int i=0;i<uris.length;i++)uris[i]=data.getClipData().getItemAt(i).getUri();}else if(data.getData()!=null)uris=new Uri[]{data.getData()};}
   fileCallback.onReceiveValue(uris);fileCallback=null;
  }
- @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();timer.removeCallbacks(tick);timer.post(tick);}
+ @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();timer.removeCallbacks(tick);timer.post(tick);DeviceNotifications.refreshFcm(this,null);}
  @Override protected void onPause(){timer.removeCallbacks(tick);if(web!=null)web.onPause();super.onPause();}
  @Override protected void onStop(){if(trustedPage())web.evaluateJavascript("window.dispatchEvent(new Event('askkokosu-app-background'));",null);super.onStop();}
  @Override protected void onSaveInstanceState(Bundle b){if(web!=null)web.saveState(b);super.onSaveInstanceState(b);}

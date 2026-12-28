@@ -6,3 +6,6 @@ tosi-launcher.png
 *.apk
 *.p12
 *.jks
+.gradle/
+local.properties
+build/

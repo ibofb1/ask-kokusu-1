@@ -6,6 +6,7 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import org.json.*;
+import com.google.firebase.messaging.FirebaseMessaging;
 import java.net.URL;
 import javax.net.ssl.HttpsURLConnection;
 import java.io.*;
@@ -30,13 +31,53 @@ final class DeviceNotifications {
  static boolean enabled(Context c){return prefs(c).contains("token");}
  static synchronized void register(Context c,String token,String cursor){
   SharedPreferences p=prefs(c);String old=p.getString("token",null);
-  p.edit().putString("token",token).putString("cursor",cursor==null?"":cursor).putString("cursorId","").commit();
+  p.edit().putString("token",token).putString("cursor",cursor==null?"":cursor).putString("cursorId","").remove("fcmReady").commit();
   if(old!=null&&!old.equals(token))revokeAsync(old);
   JobInfo job=new JobInfo.Builder(JOB,new ComponentName(c,NotificationJob.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(15*60*1000L).build();
-  c.getSystemService(JobScheduler.class).schedule(job);pollAsync(c);
+  c.getSystemService(JobScheduler.class).schedule(job);pollAsync(c);refreshFcm(c,null);
  }
  static synchronized void unregister(Context c){
   String old=prefs(c).getString("token",null);prefs(c).edit().clear().commit();c.getSystemService(JobScheduler.class).cancel(JOB);c.getSystemService(NotificationManager.class).cancelAll();if(old!=null)revokeAsync(old);
+  try{FirebaseMessaging.getInstance().setAutoInitEnabled(false);FirebaseMessaging.getInstance().deleteToken();}catch(Exception ignored){}
+ }
+ interface FcmResult {void complete(boolean ready);}
+ static void refreshFcm(Context c,FcmResult callback){
+  final Context app=c.getApplicationContext();
+  final String token=prefs(app).getString("token",null);
+  if(token==null||!allowed(app)){if(callback!=null)callback.complete(false);return;}
+  worker.execute(()->{
+   try{
+    if(!token.equals(prefs(app).getString("token",null))||!allowed(app)){if(callback!=null)callback.complete(false);return;}
+    // FirebaseOptions uses only public Android configuration, not the server credential.
+    if(!AskKokusuApplication.initialize(app,null)){
+     JSONObject config=request("fcm_config",token,"","");
+     if(config==null||!config.optBoolean("fcm_ready")||!AskKokusuApplication.initialize(app,config.optString("api_key",null))){
+      if(callback!=null)callback.complete(false);return;
+     }
+    }
+    FirebaseMessaging messaging=FirebaseMessaging.getInstance();messaging.setAutoInitEnabled(true);
+    messaging.getToken().addOnCompleteListener(task->{
+     if(!task.isSuccessful()||task.getResult()==null){if(callback!=null)callback.complete(false);return;}
+     final String fcm=task.getResult();worker.execute(()->bindFcm(app,token,fcm,callback));
+    });
+   }catch(Exception e){if(callback!=null)callback.complete(false);}
+  });
+ }
+ static void tokenRefreshed(Context c,String fcm){
+  final Context app=c.getApplicationContext();String token=prefs(app).getString("token",null);
+  if(token!=null&&allowed(app))worker.execute(()->bindFcm(app,token,fcm,null));
+ }
+ private static void bindFcm(Context c,String token,String fcm,FcmResult callback){
+  boolean ready=false;
+  try{
+   if(token.equals(prefs(c).getString("token",null))&&allowed(c)){
+    JSONObject result=request("bind_fcm",token,"","",fcm);
+    ready=result!=null&&result.optBoolean("fcm_ready")&&token.equals(prefs(c).getString("token",null));
+    if(!token.equals(prefs(c).getString("token",null)))revokeAsync(token);
+   }
+  }catch(Exception ignored){}
+  if(token.equals(prefs(c).getString("token",null)))prefs(c).edit().putBoolean("fcmReady",ready).apply();
+  if(callback!=null)callback.complete(ready);
  }
  private static void revokeAsync(final String token){worker.execute(new Runnable(){public void run(){try{request("revoke",token,"","");}catch(Exception ignored){}}});}
  static void pollAsync(Context c){final Context ctx=c.getApplicationContext();worker.execute(new Runnable(){public void run(){poll(ctx);}});}
@@ -54,11 +95,12 @@ final class DeviceNotifications {
    }return true;
   }catch(Exception e){return false;}
  }
- private static JSONObject request(String a,String token,String cursor,String id)throws Exception{
+ private static JSONObject request(String a,String token,String cursor,String id)throws Exception{return request(a,token,cursor,id,null);}
+ private static JSONObject request(String a,String token,String cursor,String id,String fcm)throws Exception{
   HttpsURLConnection con=(HttpsURLConnection)new URL(ENDPOINT).openConnection();
   try{
    con.setConnectTimeout(10000);con.setReadTimeout(10000);con.setRequestMethod("POST");con.setInstanceFollowRedirects(false);con.setDoOutput(true);con.setRequestProperty("Content-Type","application/json");
-   JSONObject body=new JSONObject();body.put("action",a);body.put("token",token);body.put("cursor",cursor);body.put("cursor_id",id);
+   JSONObject body=new JSONObject();body.put("action",a);body.put("token",token);body.put("cursor",cursor);body.put("cursor_id",id);if(fcm!=null)body.put("fcm_token",fcm);
    try(OutputStream stream=con.getOutputStream()){stream.write(body.toString().getBytes(StandardCharsets.UTF_8));}
    int status=con.getResponseCode();if(status==401||status==403||status==410)return null;if(status!=200)throw new IOException("Notification check failed");
    try(InputStream in=con.getInputStream();ByteArrayOutputStream bytes=new ByteArrayOutputStream()){byte[] buf=new byte[2048];int n;while((n=in.read(buf))>0){bytes.write(buf,0,n);if(bytes.size()>256000)throw new IOException("Response too large");}return new JSONObject(new String(bytes.toByteArray(),StandardCharsets.UTF_8));}

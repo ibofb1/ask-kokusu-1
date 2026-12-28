@@ -84,6 +84,8 @@ function nativeRequest(action,params={}){
     window.location.href='askkokosu-native://'+action+'?'+new URLSearchParams({id,...params}).toString()
   })
 }
+export const isFcmAndroid=()=>/AskKokusuAndroid\/(?:1\.[3-9]\b|[2-9]\d*\.)/.test(navigator.userAgent)
+export const nativeFcmEnabled=()=>isFcmAndroid()?nativeRequest('fcm-status').catch(()=>false):Promise.resolve(false)
 export const nativePushEnabled=()=>isAndroidApp()?nativeRequest('status').catch(()=>false):Promise.resolve(false)
 async function registerAndroidPush(coupleId){
   await nativeRequest('permission')

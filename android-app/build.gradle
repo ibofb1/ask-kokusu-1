@@ -1,0 +1,27 @@
+plugins {
+ id 'com.android.application' version '8.7.3'
+}
+android {
+ namespace 'com.askkokusu.app'
+ compileSdk 35
+ buildToolsVersion '35.0.0'
+ defaultConfig {
+  applicationId "com.askkokusu.app"
+  minSdk 24
+  targetSdk 35
+  versionCode 4
+  versionName "1.3.0"
+ }
+ sourceSets {
+  main {
+   manifest.srcFile 'AndroidManifest.xml'
+   java.srcDirs = ['src']
+   res.srcDirs = ['res']
+  }
+ }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+ buildTypes { release { minifyEnabled false } }
+}
+dependencies {
+ implementation 'com.google.firebase:firebase-messaging:25.0.1'
+}

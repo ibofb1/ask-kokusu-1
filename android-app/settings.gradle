@@ -1,0 +1,18 @@
+pluginManagement {
+ repositories {
+  if (System.getenv('ASK_MAVEN_PROXY')) {
+   maven { url = uri(System.getenv('ASK_MAVEN_PROXY')+'/google'); allowInsecureProtocol=true; content { includeGroupByRegex('com\\.android(\\..*)?'); includeGroupByRegex('androidx(\\..*)?'); includeGroupByRegex('com\\.google\\.(android|firebase|testing|gms)(\\..*)?') } }
+   maven { url = uri(System.getenv('ASK_MAVEN_PROXY')+'/central'); allowInsecureProtocol=true }
+  } else { google(); mavenCentral(); gradlePluginPortal() }
+ }
+}
+dependencyResolutionManagement {
+ repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+ repositories {
+  if (System.getenv('ASK_MAVEN_PROXY')) {
+   maven { url=uri(System.getenv('ASK_MAVEN_PROXY')+'/google');allowInsecureProtocol=true;content { includeGroupByRegex('com\\.android(\\..*)?');includeGroupByRegex('androidx(\\..*)?');includeGroupByRegex('com\\.google\\.(android|firebase|testing|gms)(\\..*)?') } }
+   maven { url=uri(System.getenv('ASK_MAVEN_PROXY')+'/central');allowInsecureProtocol=true }
+  } else { google(); mavenCentral() }
+ }
+}
+rootProject.name = "AskKokusuAndroid"
