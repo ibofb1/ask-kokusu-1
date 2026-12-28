@@ -27,16 +27,70 @@ echo "Yalnızca cloudmessaging.messages.create yetkisi olan bir servis hesabı h
 read -r -p 'Devam etmek için EVET yaz: ' answer
 [[ "$answer" == EVET ]] || exit 1
 command -v gcloud >/dev/null
-command -v npx >/dev/null
+command -v python3 >/dev/null
 gcloud projects describe "$PROJECT" --format='value(projectId)' | grep -Fxq "$PROJECT"
-if [[ -z "${SUPABASE_ACCESS_TOKEN:-}" ]]; then
-  echo 'Supabase kullanıcı hesabında oluşturduğun geçici erişim tokenını terminale gir. Terminal değeri göstermeyecek.'
-  read -r -s -p 'Supabase access token: ' SUPABASE_ACCESS_TOKEN
-  printf '\n'
-  export SUPABASE_ACCESS_TOKEN
-fi
-# Verify access before creating a service-account key.
-npx -y supabase@latest secrets list --project-ref "$SUPABASE_PROJECT" >/dev/null
+# Always read a fresh token; do not use a previous shell's possibly revoked token.
+unset SUPABASE_ACCESS_TOKEN
+echo 'Yeni, yalnızca bu projeye ait Edge function secrets izni olan geçici Supabase tokenını buraya yapıştır.'
+echo 'Token yazarken terminalde görünmeyecek. Enter tuşuna bas.'
+read -r -s -p 'Supabase access token: ' SUPABASE_ACCESS_TOKEN
+printf '\n'
+export SUPABASE_ACCESS_TOKEN
+# Call the official Management API directly. Older CLI builds reject scoped
+# sbp_fc tokens even though the API accepts them.
+supabase_secrets(){
+  python3 - "$1" "$SUPABASE_PROJECT" "$WORK" <<'PY'
+import json,os,pathlib,re,sys,urllib.error,urllib.request
+mode,project,work=sys.argv[1:]
+token=os.environ.get('SUPABASE_ACCESS_TOKEN','').strip()
+if not re.fullmatch(r'sbp_[A-Za-z0-9_-]{20,160}',token):
+    sys.exit('Token boş veya hatalı biçimde. Yeni Supabase erişim tokenını yapıştır.')
+if project!='fofpmzbkgpuwaeuwadqq':
+    sys.exit('Yanlış Supabase projesi.')
+url=f'https://api.supabase.com/v1/projects/{project}/secrets'
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        return None
+opener=urllib.request.build_opener(NoRedirect())
+def call(method='GET',payload=None):
+    request=urllib.request.Request(
+        url,method=method,
+        headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},
+        data=json.dumps(payload).encode() if payload is not None else None
+    )
+    try:
+        with opener.open(request,timeout=30) as response:
+            body=response.read()
+            return json.loads(body) if body else None
+    except urllib.error.HTTPError as error:
+        # Error response bodies and authorization headers are deliberately not printed.
+        sys.exit(f'Supabase HTTP {error.code}. 401: tokenı kontrol et. 403: proje/Edge function secrets izinlerini kontrol et.')
+    except (urllib.error.URLError,TimeoutError):
+        sys.exit('Supabase bağlantısı kurulamadı. Lütfen tekrar dene.')
+names={'FCM_SERVICE_ACCOUNT_JSON','FCM_ANDROID_API_KEY'}
+if mode=='check':
+    entries=call()
+    if not isinstance(entries,list):
+        sys.exit('Supabase beklenmeyen yanıt verdi; işlem durduruldu.')
+    existing={entry.get('name') for entry in entries}
+    if names & existing:
+        sys.exit('FCM yapılandırması zaten kısmen veya tamamen mevcut. Yeniden anahtar oluşturmadan önce kontrol etmeliyiz.')
+    print('Supabase erişimi doğrulandı.')
+elif mode=='upload':
+    entries=json.loads((pathlib.Path(work)/'fcm-secrets.json').read_text())
+    assert {entry['name'] for entry in entries}==names and len(entries)==2
+    call('POST',entries)
+    print('Supabase iki FCM ayarını kabul etti.')
+elif mode=='verify':
+    entries=call()
+    if not isinstance(entries,list) or not names <= {entry.get('name') for entry in entries}:
+        sys.exit('FCM ayarlarının ikisi de görünmüyor; kontrol gerekiyor.')
+    print('İki FCM ayarı da doğru projede doğrulandı.')
+else:
+    sys.exit('Geçersiz işlem.')
+PY
+}
+supabase_secrets check
 # Google's management API returns the public Android application configuration.
 curl --fail --silent --show-error -H "Authorization: Bearer $(gcloud auth print-access-token)" \
   "https://firebase.googleapis.com/v1beta1/projects/$PROJECT/androidApps/$APP_ID/config" > "$WORK/android-config-response.json"
@@ -77,11 +131,14 @@ work=pathlib.Path(sys.argv[1]);project,account=sys.argv[2:]
 key=json.loads((work/'fcm-service-key.json').read_text())
 assert key['project_id']==project and key['client_email']==account
 compact=json.dumps(key,separators=(',',':'))
-assert "'" not in compact
-(work/'fcm.env').write_text("FCM_SERVICE_ACCOUNT_JSON='"+compact+"'\nFCM_ANDROID_API_KEY="+(work/'android-public-key').read_text()+"\n")
+(work/'fcm-secrets.json').write_text(json.dumps([
+    {'name':'FCM_SERVICE_ACCOUNT_JSON','value':compact},
+    {'name':'FCM_ANDROID_API_KEY','value':(work/'android-public-key').read_text()}
+]))
 PY
 # No key is printed, committed, uploaded to chat, or included in an APK.
-npx -y supabase@latest secrets set --env-file "$WORK/fcm.env" --project-ref "$SUPABASE_PROJECT" --yes >/dev/null
+supabase_secrets upload
 SAVED=1
+supabase_secrets verify
 echo "FCM sunucu anahtarı ve Android yapılandırması ilgili Supabase projesine kaydedildi."
 echo "Artık yeni Android uygulamasını açıp Bildirimleri Aç'a bas. Kullanımdan sonra geçici Supabase access tokenını iptal et."
