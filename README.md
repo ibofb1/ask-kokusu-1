@@ -21,3 +21,7 @@ Güncellemeler mevcut ortak hesabı ve buluşma tarihini silmez.
 Ortak izleme listesi ve izledikleriniz Supabase'de saklanır. Film araması Türkçe/İngilizce Wikidata açık kataloğundan yapılır; bulunamayan filmler elle girilebilir. Her üye izlenen film için kendi 1–10 puanını ve yorumunu kaydedebilir. Çiftte ilk eşleşen üye İbo, ikinci üye Su olarak gösterilir. İki kullanıcının değerlendirmeleri ayrı satırlardır ve RLS diğerinin değerlendirmesini düzenlemeyi engeller.
 
 Film afişleri Wikidata'daki IMDb kimliğinden MetaHub'ın herkese açık poster bağlantısıyla eşleştirilir; Commons posterleri yedek kaynaktır. Eski kayıtlar açıldığında eksik afişleri otomatik çözümler, film/puan/yorum verilerini değiştirmez.
+
+## Canlı konum ve iPhone
+Konum sekmesinde paylaşım yalnızca kullanıcı kendi düğmesine bastığında başlar. Yaklaşık 15 saniyede güncellenir; eşleşen partner 5 saniyede bir son konumu kontrol eder. Uygulama arka plana geçtiğinde paylaşım durur ve son konum silinmeye çalışılır. Sunucu, bağlantı kesildiğinde satırı 90 saniye sonra gizler; dakikalık cron işi zaman aşımına uğrayan satırları temizler. Konum geçmişi yoktur. Konumu üçüncü taraf OpenStreetMap haritasında göstermek isteğe bağlıdır.
+iPhone/iPad iOS/iPadOS 16.4+ için Safari üzerinden Paylaş → Ana Ekrana Ekle → Web Uygulaması Olarak Aç. Tosi simgesinden açıp Bildirimleri Aç'a dokunun; geçerli web push aboneliği varsa uygulama kapalıyken de sistem bildirimi alınabilir. Bu ücretsiz web uygulaması kurulumudur, App Store dağıtımı değildir.

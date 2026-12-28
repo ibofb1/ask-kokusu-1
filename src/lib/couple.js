@@ -40,8 +40,11 @@ export function fromBase64(value){
   const text=value.replace(/-/g,'+').replace(/_/g,'/')
   return Uint8Array.from(atob(text+'='.repeat((4-text.length%4)%4)),c=>c.charCodeAt(0))
 }
+export const isAppleMobile=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)
+export const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true
 export async function registerPush(userId,coupleId){
   if(isAndroidApp())return registerAndroidPush(coupleId)
+  if(isAppleMobile()&&!isStandalone())throw new Error('Önce Safari’den Ana Ekrana Ekle ile Aşk Kokusu’nu yükle. iOS 16.4+ sürümünde ana ekrandaki uygulamadan bildirimleri aç.')
   if(!('serviceWorker'in navigator)||!('PushManager'in window)||!('Notification'in window)) throw new Error('Tarayıcın web bildirimlerini desteklemiyor.')
   const permission=await Notification.requestPermission()
   if(permission!=='granted')throw new Error('Tarayıcı ayarlarından bildirimlere izin vermelisin.')

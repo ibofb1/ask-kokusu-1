@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from 'react'
 import { supabase } from './lib/supabase'
 import App from './App'
+import InstallHint from './InstallHint'
 import { unlinkPush, isAndroidApp } from './lib/couple'
 
 export default function AuthGate() {
@@ -195,6 +196,7 @@ export default function AuthGate() {
         <form style={panel} onSubmit={handleAuth}>
           <h1 style={{ textAlign: 'center' }}>💜 ask kokusu</h1>
           <p style={{ textAlign: 'center' }}>İki kalp, tek hikâye</p>
+          <InstallHint/>
           <h2>{signup ? 'Hesap oluştur' : 'Tekrar hoş geldin'}</h2>
 
           <label>E-posta adresin</label>

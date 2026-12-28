@@ -21,3 +21,19 @@ body{background:#f9f6ff}button,input,select,textarea{font:inherit}button:disable
  .film-result .film-poster{width:78px}
  .film-card-top>.film-poster{width:88px}
 }
+
+/* Explicit foreground-only location sharing and mobile install help. */
+.location-panel .location-banner{display:flex;align-items:center;gap:12px;padding:16px;background:#f7f3fc;border:1px solid #e9dff4;border-radius:16px;margin:18px 0}
+.location-banner p{margin:5px 0 0}
+.location-panel .location-banner.sharing{background:#f0eafc;border-color:#d8c8f2}
+.location-dot{display:inline-block;flex:0 0 10px;width:10px;height:10px;border-radius:50%;background:#b8a8c7}
+.location-dot.live{background:#4b9b73;box-shadow:0 0 0 4px #4b9b7320}
+.location-coordinates{display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 18px;color:#715b87}
+.location-coordinates span{flex:1;min-width:125px;padding:12px;background:#f9f6fd;border-radius:12px;font-size:13px}
+.location-coordinates b{display:block;color:#4c3565;font-size:17px;margin-top:5px;font-variant-numeric:tabular-nums}
+.location-map{width:100%;height:320px;border:1px solid #e7dcf0;border-radius:16px;display:block;margin:12px 0}
+.location-panel .small-note svg{vertical-align:middle}
+.install-hint{display:flex;align-items:flex-start;gap:10px;border:1px solid #e6d7f6;border-radius:14px;padding:13px 15px;background:#f5effc;color:#69478b;margin:12px 0}
+.install-hint svg{flex-shrink:0;margin-top:2px}
+.install-hint p{font-size:13px;line-height:1.5;margin:4px 0 0}
+@supports(padding:max(0px)){body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom)}}

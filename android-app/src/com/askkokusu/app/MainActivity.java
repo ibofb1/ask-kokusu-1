@@ -16,10 +16,12 @@ import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
  private static final String WEB="https://ask-kokusu-1.vercel.app/";
- private static final int SELECT_FILE=721, NOTIFY_PERMISSION=722;
+ private static final int SELECT_FILE=721, NOTIFY_PERMISSION=722, LOCATION_PERMISSION=723;
  private WebView web;
  private ValueCallback<Uri[]> fileCallback;
  private String permissionRequest;
+ private GeolocationPermissions.Callback locationCallback;
+ private String locationOrigin;
  private final Handler timer=new Handler(Looper.getMainLooper());
  private final Runnable tick=new Runnable(){public void run(){DeviceNotifications.pollAsync(MainActivity.this);timer.postDelayed(this,15000);}};
  private static boolean trusted(Uri u){return u!=null&&"https".equals(u.getScheme())&&"ask-kokusu-1.vercel.app".equals(u.getHost())&&(u.getPort()==-1||u.getPort()==443);}
@@ -30,7 +32,7 @@ public final class MainActivity extends Activity {
   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
   web=new WebView(this);web.setBackgroundColor(Color.rgb(249,246,255));setContentView(web);
   if(Build.VERSION.SDK_INT>=30)web.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener(){public android.view.WindowInsets onApplyWindowInsets(View v,android.view.WindowInsets i){android.graphics.Insets b=i.getInsets(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout()|android.view.WindowInsets.Type.ime());v.setPadding(b.left,b.top,b.right,b.bottom);return i;}});
-  WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setUserAgentString(s.getUserAgentString()+" AskKokusuAndroid/1.1");s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
+  WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setGeolocationEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(true);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);s.setUserAgentString(s.getUserAgentString()+" AskKokusuAndroid/1.2");s.setSupportMultipleWindows(false);s.setJavaScriptCanOpenWindowsAutomatically(false);if(Build.VERSION.SDK_INT>=26)s.setSafeBrowsingEnabled(true);
   WebView.setWebContentsDebuggingEnabled(false);
   web.setWebViewClient(new WebViewClient(){
    @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
@@ -43,6 +45,15 @@ public final class MainActivity extends Activity {
    @Override public boolean shouldOverrideUrlLoading(WebView v,String u){return !trusted(Uri.parse(u));}
   });
   web.setWebChromeClient(new WebChromeClient(){
+   @Override public void onGeolocationPermissionsShowPrompt(String origin,GeolocationPermissions.Callback callback){
+    if(!trustedPage()||!trusted(Uri.parse(origin))){callback.invoke(origin,false,false);return;}
+    if(locationAllowed()){callback.invoke(origin,true,false);return;}
+    if(locationCallback!=null){callback.invoke(origin,false,false);return;}
+    locationCallback=callback;locationOrigin=origin;
+    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION},LOCATION_PERMISSION);
+   }
+   @Override public void onGeolocationPermissionsHidePrompt(){clearLocationPrompt(false);}
+
    @Override public boolean onShowFileChooser(WebView v,ValueCallback<Uri[]> cb,FileChooserParams p){
     if(!trustedPage())return false;
     if(fileCallback!=null)fileCallback.onReceiveValue(null);fileCallback=cb;
@@ -70,7 +81,12 @@ public final class MainActivity extends Activity {
   if(!trustedPage())return;
   web.evaluateJavascript("window.dispatchEvent(new CustomEvent('askkokosu-native-result',{detail:{id:"+JSONObject.quote(id)+",ok:"+ok+",error:"+JSONObject.quote(msg)+"}}));",null);
  }
- @Override public void onRequestPermissionsResult(int n,String[] p,int[] r){super.onRequestPermissionsResult(n,p,r);if(n==NOTIFY_PERMISSION&&permissionRequest!=null){String id=permissionRequest;permissionRequest=null;reply(id,DeviceNotifications.allowed(this),"Bildirim izni verilmedi.");}}
+ private boolean locationAllowed(){return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED||checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
+ private void clearLocationPrompt(boolean allow){
+  GeolocationPermissions.Callback callback=locationCallback;String origin=locationOrigin;locationCallback=null;locationOrigin=null;
+  if(callback!=null)callback.invoke(origin,allow&&trustedPage()&&trusted(Uri.parse(origin)),false);
+ }
+ @Override public void onRequestPermissionsResult(int n,String[] p,int[] r){super.onRequestPermissionsResult(n,p,r);if(n==NOTIFY_PERMISSION&&permissionRequest!=null){String id=permissionRequest;permissionRequest=null;reply(id,DeviceNotifications.allowed(this),"Bildirim izni verilmedi.");}if(n==LOCATION_PERMISSION)clearLocationPrompt(locationAllowed());}
  @Override protected void onActivityResult(int n,int r,Intent data){
   super.onActivityResult(n,r,data);if(n!=SELECT_FILE||fileCallback==null)return;
   Uri[] uris=null;if(r==RESULT_OK&&data!=null){if(data.getClipData()!=null){uris=new Uri[data.getClipData().getItemCount()];for(int i=0;i<uris.length;i++)uris[i]=data.getClipData().getItemAt(i).getUri();}else if(data.getData()!=null)uris=new Uri[]{data.getData()};}
@@ -78,7 +94,8 @@ public final class MainActivity extends Activity {
  }
  @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();timer.removeCallbacks(tick);timer.post(tick);}
  @Override protected void onPause(){timer.removeCallbacks(tick);if(web!=null)web.onPause();super.onPause();}
+ @Override protected void onStop(){if(trustedPage())web.evaluateJavascript("window.dispatchEvent(new Event('askkokosu-app-background'));",null);super.onStop();}
  @Override protected void onSaveInstanceState(Bundle b){if(web!=null)web.saveState(b);super.onSaveInstanceState(b);}
  @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
- @Override protected void onDestroy(){timer.removeCallbacks(tick);if(web!=null){web.destroy();web=null;}super.onDestroy();}
+ @Override protected void onDestroy(){timer.removeCallbacks(tick);clearLocationPrompt(false);if(web!=null){web.destroy();web=null;}super.onDestroy();}
 }

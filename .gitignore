@@ -3,3 +3,9 @@
 !.env.example
 node_modules
 dist
+
+android-private/
+private-restore/
+android-sdk/
+android-build/
+toolchains/
