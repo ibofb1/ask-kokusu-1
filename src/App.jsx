@@ -1,11 +1,11 @@
 import React,{useEffect,useState,useCallback,useRef} from 'react'
-import {Heart,CalendarDays,Sparkles,PawPrint,Music2,Camera,Clock3,LockKeyhole,Bell,LogOut,Settings,Plus,Check,ArrowUpRight,Image,Gift,Utensils,Moon,Shirt,RefreshCw,CheckCircle2,Trash2,Film,MapPin} from 'lucide-react'
+import {Heart,CalendarDays,Sparkles,PawPrint,Music2,Camera,Clock3,LockKeyhole,Bell,LogOut,Settings,Plus,Check,ArrowUpRight,Image,Gift,Utensils,Moon,Shirt,RefreshCw,CheckCircle2,Trash2,Film,MapPin,X} from 'lucide-react'
 import {supabase} from './lib/supabase'
 import Movies from './Movies'
 import Locations from './Locations'
 import InstallHint from './InstallHint'
 import {useLiveLocation} from './lib/liveLocation'
-import {dateParts,localDate,formatDate,timeLeft,petStats,invoke,registerPush,isAndroidApp,nativePushEnabled,nativeFcmEnabled} from './lib/couple'
+import {dateParts,localDate,formatDate,timeLeft,petStats,invoke,registerPush,isAndroidApp,nativePushEnabled,nativeFcmEnabled,syncWebPush} from './lib/couple'
 
 const nav=[['home','Ana Sayfa',Heart],['countdown','Kavuşma Sayacı',Clock3],['date','Özel Date',Camera],['activities','Aktiviteler',Music2],['location','Konum',MapPin],['movies','Filmler',Film],['tosi','Tosi',PawPrint],['us','Bizim Hikâyemiz',CalendarDays],['notifications','Bildirimler',Bell]]
 const prompts=['İlk buluşmamızdan en çok neyi hatırlıyorsun?','Birlikte gerçekleştirmek istediğin en güzel hayalin ne?','Bir sonraki buluşmamızda ne yapalım?']
@@ -34,11 +34,12 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
  const [pet,setPet]=useState(null),[memories,setMemories]=useState([]),[interests,setInterests]=useState([]),[plans,setPlans]=useState([]),[notifications,setNotifications]=useState([]),[cooldown,setCooldown]=useState(null),[profile,setProfile]=useState(null)
  const [displayName,setDisplayName]=useState(''),[nameEditing,setNameEditing]=useState(false)
  const [busy,setBusy]=useState(''),[status,setStatus]=useState(''),[dataError,setDataError]=useState(''),[synced,setSynced]=useState(false),[unread,setUnread]=useState(0)
- const [pushEnabled,setPushEnabled]=useState(false),[instantPush,setInstantPush]=useState(false),[showMemory,setShowMemory]=useState(false),[memory,setMemory]=useState(emptyMemory)
+ const [pushEnabled,setPushEnabled]=useState(false),[instantPush,setInstantPush]=useState(false),[showMemory,setShowMemory]=useState(false),[memory,setMemory]=useState(emptyMemory),[viewPhoto,setViewPhoto]=useState(null)
  const [events,setEvents]=useState([]),[eventStatus,setEventStatus]=useState(''),[category,setCategory]=useState('Tümü'),[manual,setManual]=useState('')
  const [planKind,setPlanKind]=useState('todo'),[planTitle,setPlanTitle]=useState(''),[planDate,setPlanDate]=useState('')
  const runLock=useRef(false), active=useRef(true), syncRunning=useRef(false), lastSync=useRef(0)
  const uid=user.id
+ useEffect(()=>{if(!viewPhoto)return;const close=e=>{if(e.key==='Escape')setViewPhoto(null)};document.addEventListener('keydown',close);return()=>document.removeEventListener('keydown',close)},[viewPhoto])
  const liveLocation=useLiveLocation(uid,coupleId)
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[])
  const refresh=useCallback(async()=>{
@@ -85,11 +86,19 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
   channel.on('postgres_changes',{event:'*',schema:'public',table:'couple_notifications',filter:'recipient_id=eq.'+uid},refresh)
   channel.on('postgres_changes',{event:'*',schema:'public',table:'miss_cooldowns',filter:'user_id=eq.'+uid},refresh).subscribe()
   const poll=setInterval(refresh,15000)
-  const focus=()=>{if(Date.now()-lastSync.current>3000)refresh()}
-  window.addEventListener('focus',focus)
-  if(isAndroidApp())nativePushEnabled().then(async s=>{if(active.current)setPushEnabled(s);if(s){const ready=await nativeFcmEnabled();if(active.current)setInstantPush(ready)}}).catch(()=>{})
-  else if('serviceWorker'in navigator&&'Notification'in window&&Notification.permission==='granted')navigator.serviceWorker.getRegistration().then(r=>r?.pushManager.getSubscription()).then(s=>{if(active.current&&s)setPushEnabled(true)}).catch(()=>{})
-  return()=>{active.current=false;clearInterval(poll);window.removeEventListener('focus',focus);supabase.removeChannel(channel)}
+  let pushChecking=false
+  const checkPush=async()=>{
+   if(pushChecking||!active.current||document.visibilityState!=='visible')return
+   pushChecking=true
+   try{
+    if(isAndroidApp()){const s=await nativePushEnabled();if(active.current)setPushEnabled(s);const ready=s&&await nativeFcmEnabled();if(active.current)setInstantPush(ready)}
+    else {const s=await syncWebPush(uid,coupleId);if(active.current)setPushEnabled(s)}
+   }catch{if(active.current)setPushEnabled(false)}finally{pushChecking=false}
+  }
+  const focus=()=>{if(Date.now()-lastSync.current>3000)refresh();void checkPush()}
+  window.addEventListener('focus',focus);document.addEventListener('visibilitychange',focus)
+  void checkPush()
+  return()=>{active.current=false;clearInterval(poll);window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',focus);supabase.removeChannel(channel)}
  },[coupleId,uid,refresh])
  useEffect(()=>{if(tab!=='activities')return;loadEvents();const timer=setInterval(loadEvents,15*60*1000);return()=>clearInterval(timer)},[tab])
  async function action(key,fn){
@@ -116,6 +125,7 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
    await refresh()
  })
  const enablePush=()=>action('push',async()=>{await registerPush(uid,coupleId);setPushEnabled(true);const ready=isAndroidApp()?await nativeFcmEnabled():false;setInstantPush(ready);setStatus(isAndroidApp()?(ready?'Anlık Android bildirimleri açıldı. 💜':'Android bildirimleri açıldı. Arka planda teslimat gecikebilir. 💜'):'Bu cihazda bildirimler açıldı. 💜')})
+ const testPush=()=>action('push-test',async()=>{await registerPush(uid,coupleId);setPushEnabled(true);const result=await invoke('push-test');setStatus(result.sent?'Deneme bildirimi telefonuna gönderildi. 💜':'Bildirim gönderilemedi. Telefonun bildirim iznini kontrol et.')})
  const saveName=()=>action('name',async()=>{
   const name=displayName.trim().slice(0,60)
   if(!name)throw Error('İsmini yazmalısın.')
@@ -129,15 +139,26 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
    try{
     if(memory.file){
      if(!memory.file.type.startsWith('image/')||memory.file.size>10*1024*1024)throw Error('En fazla 10 MB boyutunda bir fotoğraf seç.')
-     const ext=(memory.file.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,8)
+     const ext=(memory.file.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,8)||'jpg'
      path=coupleId+'/'+crypto.randomUUID()+'.'+ext
      const {error}=await supabase.storage.from('couple-memories').upload(path,memory.file,{contentType:memory.file.type})
      if(error){path=null;throw error}
     }
-    const {error}=await supabase.from('memories').insert({couple_id:coupleId,title:memory.title.trim(),note:memory.note.trim(),memory_date:memory.memory_date||null,photo_path:path})
-    if(error)throw error
-    setMemory({...emptyMemory,memory_date:localDate()});setShowMemory(false);setStatus('Anınız ikiniz için saklandı. 💜');await refresh()
-   }catch(e){if(path)await supabase.storage.from('couple-memories').remove([path]);throw e}
+    const id=crypto.randomUUID()
+    // Saving and notification delivery are handled by the server in one request.
+    // Do not delete an uploaded image on an ambiguous network error: the memory
+    // may already exist and the original photo must not be lost.
+    let result
+    try{result=await invoke('memory-save',{memory_id:id,title:memory.title.trim(),note:memory.note.trim(),memory_date:memory.memory_date||null,photo_path:path})}
+    catch(e){
+     const {data:existing}=await supabase.from('memories').select('id').eq('id',id).eq('couple_id',coupleId).maybeSingle()
+     if(!existing)throw e
+     result={saved:true,recorded:!!path}
+    }
+    setMemory({...emptyMemory,memory_date:localDate()});setShowMemory(false)
+    setStatus(path?(result.sent>0?'Anınız saklandı, sevgiline bildirim gönderildi. 💜':result.recorded?'Anınız ve sevgilinin bildirimi kaydedildi. 💜':'Anınız ikiniz için saklandı. 💜'):'Anınız ikiniz için saklandı. 💜')
+    await refresh()
+   }catch(e){throw e}
  })}
  async function loadEvents(){
   setEventStatus('Etkinlikler kontrol ediliyor…')
@@ -161,8 +182,9 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
  const readAll=()=>action('read',async()=>{const {error}=await supabase.from('couple_notifications').update({read_at:new Date().toISOString()}).eq('recipient_id',uid).is('read_at',null);if(error)throw error;await refresh()})
  const groups=Object.values(interests.reduce((acc,item)=>{const key=item.activity_key||item.activity_name;const entry=acc[key]||(acc[key]={...item,people:[]});if(!entry.people.includes(item.interested_by))entry.people.push(item.interested_by);return acc},{}))
  const selectedEvents=events.filter(e=>category==='Tümü'||e.category===category)
- const switchTab=(id)=>{setTab(id);setStatus('')}
+ const switchTab=(id)=>{setViewPhoto(null);setTab(id);setStatus('')}
  return <div className="shell">
+  {viewPhoto&&<div className="photo-lightbox" role="dialog" aria-modal="true" aria-label={viewPhoto.title} onClick={()=>setViewPhoto(null)}><button className="photo-close" autoFocus aria-label="Fotoğrafı kapat" onClick={()=>setViewPhoto(null)}><X size={24}/></button><figure onClick={e=>e.stopPropagation()}><img src={viewPhoto.photoUrl} alt={viewPhoto.title}/><figcaption>{viewPhoto.title}</figcaption></figure></div>}
   <aside className="sidebar"><div className="brand"><span className="brand-icon">💜</span><div><b>ask kokusu</b><small>iki kalp, tek hikâye</small></div></div>
    <nav>{nav.map(([id,label,Icon])=><button key={id} className={tab===id?'active':''} onClick={()=>switchTab(id)}><Icon size={18}/>{label}{id==='location'&&liveLocation.mode==='sharing'&&<span className="location-dot live" title="Konumun paylaşılıyor"/>}{id==='notifications'&&unread>0&&<span className="unread">{unread}</span>}</button>)}</nav>
    <div className="side-note"><span className={synced?'sync-dot':'sync-dot offline'}/>{synced?'Ortak dünyanız bağlı':'Bağlantı kontrol ediliyor'}<p>Birbirinizden uzakta olsanız da aynı hikâyenin içindesiniz. ✨</p></div>
@@ -185,7 +207,7 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
   {tab==='date'&&<section className="panel wide"><div className="section-row"><div><h2>Biriktirdiğiniz anılar</h2><p>Fotoğraflarınız yalnızca ortak dünyanızda görünür.</p></div><button className="primary" onClick={()=>setShowMemory(x=>!x)}><Plus size={16}/>Anı ekle</button></div>
    {showMemory&&<form className="edit-form" onSubmit={addMemory}><label>Başlık<input required maxLength={160} value={memory.title} onChange={e=>setMemory(x=>({...x,title:e.target.value}))}/></label><label>Tarih<input type="date" value={memory.memory_date} onChange={e=>setMemory(x=>({...x,memory_date:e.target.value}))}/></label><label>Not<textarea rows="3" maxLength={1000} value={memory.note} onChange={e=>setMemory(x=>({...x,note:e.target.value}))}/></label><label>Fotoğraf<input type="file" accept="image/*" onChange={e=>setMemory(x=>({...x,file:e.target.files?.[0]||null}))}/></label><button className="primary" disabled={!!busy}>{busy==='memory'?'Kaydediliyor…':'Anıyı sakla'}</button></form>}
    {!memories.length&&!showMemory&&<div className="empty"><Camera size={32}/><h3>İlk anınızı ekleyin</h3><p>Birlikte çekildiğiniz fotoğraflar burada kalacak.</p></div>}
-   <div className="memory-grid">{memories.map(m=><article className="memory-card" key={m.id}>{m.photoUrl?<a href={m.photoUrl} target="_blank" rel="noreferrer"><img src={m.photoUrl} alt={m.title}/></a>:<div className="photo-placeholder"><Image size={32}/></div>}<div><small>{formatDate(m.memory_date)}</small><h3>{m.title}</h3><p>{m.note}</p></div></article>)}</div>
+   <div className="memory-grid">{memories.map(m=><article className="memory-card" key={m.id}>{m.photoUrl?<button className="memory-thumb" type="button" onClick={()=>setViewPhoto(m)} aria-label={m.title+' fotoğrafını büyüt'}><img src={m.photoUrl} alt={m.title} loading="lazy" decoding="async"/></button>:<div className="photo-placeholder"><Image size={32}/></div>}<div><small>{formatDate(m.memory_date)}</small><h3>{m.title}</h3><p>{m.note}</p></div></article>)}</div>
   </section>}
   {tab==='activities'&&<section className="panel wide"><div className="section-row"><div><h2>İstanbul'da birlikte</h2><p>Konserler, tiyatrolar, filmler ve yeni planlar.</p></div><button className="subtle" onClick={loadEvents}><RefreshCw size={15}/>Yenile</button></div>
   <div className="filters">{['Tümü','Konser','Tiyatro','Sinema'].map(c=><button key={c} className={category===c?'primary':'subtle'} onClick={()=>setCategory(c)}>{c}</button>)}</div><p className="small-note">{eventStatus}</p>
@@ -200,7 +222,7 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
    <div className="pet-actions"><button className="primary" disabled={!!busy} onClick={feed}><Utensils size={17}/>Besle</button><button className="subtle" disabled={!!busy} onClick={()=>petUpdate({happiness:Math.min(100,(pet?.happiness??70)+10)},'Tosi sevgini hissetti! 💜')}><Heart size={17}/>Sevgi göster</button><button className="subtle" disabled={!!busy} onClick={()=>petUpdate({sleeping:!pet?.sleeping},pet?.sleeping?'Tosi uyandı.':'Tosi uyuyor.')}><Moon size={17}/>{pet?.sleeping?'Uyandır':'Uyut'}</button></div><label className="outfit"><Shirt size={17}/>Aksesuar <select value={pet?.outfit||'Lavanta'} disabled={!!busy} onChange={e=>petUpdate({outfit:e.target.value},'Tosi’nin aksesuarı değişti.')}><option>Lavanta</option><option>Pembe</option><option>Mavi</option></select></label><small>İki hesabınız aynı Tosi ile ilgilenir.</small>
   </section>}
   {tab==='us'&&<><section className="panel wide"><h2>Bizim hikâyemiz</h2><p>İlişkinizin başladığı günü kaydedin.</p><div className="actions"><input type="date" aria-label="İlişkinizin başladığı tarih" max={localDate(now)} value={relationshipDraft??relationship} onChange={e=>setRelationshipDraft(e.target.value)}/><button className="primary" disabled={!!busy||!(relationshipDraft??relationship)} onClick={()=>saveSetting('relationship_start',relationshipDraft??relationship)}>Kaydet</button></div>{daysTogether!==null&&<><h3 className="day-count">{daysTogether} gündür birlikte 💜</h3><p>Bir sonraki yıl dönümünüz: {formatDate(anniversary)}</p><Countdown meeting={anniversary} now={now} small/></>}</section><section className="panel wide"><h2>Birlikte yapacaklarımız</h2><form className="edit-form" onSubmit={addPlan}><label>Tür<select value={planKind} onChange={e=>setPlanKind(e.target.value)}><option value="todo">Yapılacaklar</option><option value="special_date">Önemli gün</option><option value="question">Birbirinize özel soru</option></select></label><label>Başlık<input required maxLength={300} value={planTitle} onChange={e=>setPlanTitle(e.target.value)}/></label>{planKind==='special_date'&&<label>Tarih<input required type="date" value={planDate} onChange={e=>setPlanDate(e.target.value)}/></label>}{planKind==='question'&&<div className="filters">{prompts.map(s=><button key={s} type="button" className="subtle" onClick={()=>setPlanTitle(s)}>{s}</button>)}</div>}<button className="primary" disabled={!!busy}>Ekle</button></form>{plans.map(p=><div className="list-row" key={p.id}><button className="check-button" onClick={()=>togglePlan(p)} aria-label="Tamamlandı olarak işaretle" disabled={!!busy}>{p.done?<CheckCircle2/>:<span className="check-empty"/>}</button><div style={{flex:1}}><b className={p.done?'done':''}>{p.title}</b><p>{p.kind==='special_date'?formatDate(p.due_date):p.kind==='question'?'Birbirinize özel soru':'Yapılacaklar'}</p></div><button className="subtle" title="Kaldır" onClick={()=>{if(confirm('Bu kaydı ortak listenizden kaldırmak istiyor musunuz?'))action('plan',async()=>{const {error}=await supabase.from('couple_plans').delete().eq('id',p.id);if(error)throw error;await refresh()})}}><Trash2 size={15}/></button></div>)}</section></>}
-  {tab==='notifications'&&<section className="panel wide"><div className="section-row"><div><h2>Bildirimler</h2><p>Özlem ve etkinlik istekleriniz burada saklanır.</p></div><button className="subtle" onClick={readAll} disabled={!unread||!!busy}>Tümünü okundu yap</button></div><button className="primary" onClick={enablePush} disabled={!!busy}><Bell size={16}/>{pushEnabled?'Cihaz bildirimlerini kontrol et':'Bu cihazda bildirimleri aç'}</button><InstallHint/>{isAndroidApp()&&<p className="small-note">{instantPush?'Anlık bildirim bağlantısı hazır. Telefonun bildirim izni ve internet bağlantısı açık olmalı.':'Android APK, arka planda bildirimleri belirli aralıklarla kontrol eder; teslimat gecikebilir.'}</p>}{notifications.length?notifications.map(n=><div key={n.id} className={'notification-row '+(!n.read_at?'new':'')}><span className="iconbox">{n.kind==='miss'?<Heart/>:<Music2/>}</span><div><b>{n.title}</b><p>{n.body}</p><small>{new Date(n.created_at).toLocaleString('tr-TR')}</small></div>{!n.read_at&&<span className="sync-dot"/>}</div>):<div className="empty"><Bell size={32}/><p>Henüz yeni bildirim yok.</p></div>}</section>}
+  {tab==='notifications'&&<section className="panel wide"><div className="section-row"><div><h2>Bildirimler</h2><p>Özlem, etkinlik ve anı bildirimleriniz burada saklanır.</p></div><button className="subtle" onClick={readAll} disabled={!unread||!!busy}>Tümünü okundu yap</button></div><button className="primary" onClick={enablePush} disabled={!!busy}><Bell size={16}/>{pushEnabled?'Cihaz bildirimlerini kontrol et':'Bu cihazda bildirimleri aç'}</button>{!isAndroidApp()&&<button className="subtle" onClick={testPush} disabled={!!busy}><Bell size={16}/>Deneme bildirimi</button>}<InstallHint/>{isAndroidApp()&&<p className="small-note">{instantPush?'Anlık bildirim bağlantısı hazır. Telefonun bildirim izni ve internet bağlantısı açık olmalı.':'Android APK, arka planda bildirimleri belirli aralıklarla kontrol eder; teslimat gecikebilir.'}</p>}{notifications.length?notifications.map(n=><div key={n.id} className={'notification-row '+(!n.read_at?'new':'')}><span className="iconbox">{n.kind==='miss'?<Heart/>:n.kind==='memory'?<Camera/>:<Music2/>}</span><div><b>{n.title}</b><p>{n.body}</p><small>{new Date(n.created_at).toLocaleString('tr-TR')}</small></div>{!n.read_at&&<span className="sync-dot"/>}</div>):<div className="empty"><Bell size={32}/><p>Henüz yeni bildirim yok.</p></div>}</section>}
   <footer><LockKeyhole size={14}/> Özel alanınız • Ortak dünyanız</footer></main></div>
 }
 

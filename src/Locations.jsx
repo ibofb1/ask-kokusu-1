@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react'
 import {MapPin,LockKeyhole,LocateFixed,Map,RefreshCw} from 'lucide-react'
 import {supabase} from './lib/supabase'
+import {isAndroidApp,isAppleMobile} from './lib/couple'
 
 const time=v=>new Date(v).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit',second:'2-digit'})
 function MapFrame({point}){
@@ -37,10 +38,12 @@ export default function Locations({userId,coupleId,location}){
  return <>
   <section className="panel wide location-panel">
    <div className="section-row"><div><h2>Konumumu paylaş</h2><p>İstediğin zaman nerede olduğunu sevgiline gösterebilirsin.</p></div><span className="iconbox"><LocateFixed/></span></div>
-   <div className={'location-banner '+(on?'sharing':'')}><span className={'location-dot '+(on?'live':'')}/><div><b>{on?'Konum paylaşımın açık':starting?'Konum alınıyor':'Konum paylaşımın kapalı'}</b><p>{on?'Yaklaşık 15 saniyede güncellenir.':starting?'Telefonundan konum izni ver.':'Kimse konumunu göremez.'}</p></div></div>
-   <div className="actions">{on||starting?<button className="primary" onClick={()=>location.stop()}><LockKeyhole size={17}/> Paylaşımı kapat</button>:<button className="primary" onClick={location.start}><MapPin size={17}/> Konumumu paylaş</button>}</div>
+   <div className={'location-banner '+(on?'sharing':'')}><span className={'location-dot '+(on?'live':'')}/><div><b>{on?'Konum paylaşımın açık':starting?'Konum alınıyor':'Konum paylaşımın kapalı'}</b><p>{on?(location.background?'Ekran kapalıyken de yaklaşık 15 saniyede güncellenir.':'Yaklaşık 15 saniyede güncellenir.'):starting?'Telefonundan konum izni ver.':'Kimse konumunu göremez.'}</p></div></div>
+   <div className="actions">{on||starting?<button className="primary" onClick={()=>location.stop()}><LockKeyhole size={17}/> Paylaşımı kapat</button>:<button className="primary" onClick={location.start}><MapPin size={17}/> {location.background?'Arka planda konumumu paylaş':'Konumumu paylaş'}</button>}</div>
    {location.message&&<p className="feedback" role="status">{location.message}</p>}
-   <p className="small-note"><LockKeyhole size={14}/> Konum yalnızca eşleştirdiğin hesapla paylaşılır. Uygulamadan ayrılınca durur. Geçmiş konum tutulmaz; bağlantı koparsa en geç 90 saniyede gizlenir.</p>
+   <p className="small-note"><LockKeyhole size={14}/> Konum yalnızca eşleştirdiğin hesapla paylaşılır. {location.background?'Paylaşım telefonunun bildirim alanında görünür; uygulamadan veya bildirimden kapatabilirsin. En fazla 24 saat açık kalır.':'Bu sürümde uygulamadan ayrılınca durur.'} Geçmiş konum tutulmaz; bağlantı koparsa son konum 90 saniye içinde gizlenir.</p>
+   {!location.background&&isAndroidApp()&&<p className="small-note">Arka plan konumu için Android 1.4.0 veya üstüne güncelle.</p>}
+   {!location.background&&isAppleMobile()&&<p className="small-note">iPhone ana ekran web uygulaması arka planda konum gönderemez; uygulamayı açık tutmalısın.</p>}
   </section>
   <section className="panel wide location-panel">
    <div className="section-row"><div><h2>Sevgilinin konumu</h2><p>Sevgilin paylaşımı açtığında burada görürsün.</p></div><span className="iconbox pink"><MapPin/></span></div>

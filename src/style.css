@@ -37,3 +37,16 @@ body{background:#f9f6ff}button,input,select,textarea{font:inherit}button:disable
 .install-hint svg{flex-shrink:0;margin-top:2px}
 .install-hint p{font-size:13px;line-height:1.5;margin:4px 0 0}
 @supports(padding:max(0px)){body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom)}}
+
+/* Özel Date: compact album cards, original photos remain available on tap. */
+.memory-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,168px),1fr));gap:12px;align-items:start}
+.memory-card{max-width:240px;width:100%;border-radius:14px}
+.memory-thumb{display:block;width:100%;border:0;padding:0;background:#f8f3fd;cursor:zoom-in}
+.memory-card img,.memory-card .photo-placeholder{width:100%;height:clamp(104px,14vw,150px);aspect-ratio:auto;object-fit:contain;background:#f8f3fd}
+.memory-card>div:last-child{padding:10px 12px}
+.memory-card h3{font-size:14px;overflow-wrap:anywhere}
+.memory-card p{font-size:12px;line-height:1.5}
+@media(max-width:760px){.memory-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.memory-card img,.memory-card .photo-placeholder{height:112px}}
+@media(max-width:340px){.memory-grid{grid-template-columns:1fr}.memory-card{max-width:100%}}
+
+.photo-lightbox{position:fixed;inset:0;z-index:100;background:#241735e8;display:grid;place-items:center;padding:24px;overscroll-behavior:contain}.photo-lightbox figure{margin:0;max-width:100%;text-align:center;color:white}.photo-lightbox figure img{max-width:min(900px,90vw);max-height:76dvh;object-fit:contain;display:block;border-radius:10px;margin:auto}.photo-lightbox figcaption{padding:12px;font-size:15px}.photo-close{position:absolute;top:18px;right:18px;background:#fff;color:#6b4096;border:0;border-radius:50%;width:42px;height:42px;display:grid;place-items:center;cursor:pointer}

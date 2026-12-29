@@ -116,7 +116,7 @@ async function deliverFcm(admin:any,recipient:string,notification:any){
 }
 async function deliver(admin:any,recipient:string,notification:any) {
   if(!recipient||!notification)return {sent:0,devices:0,pushReady:false};
-  const {data:subs,error}=await admin.from("push_subscriptions").select("subscription").eq("user_id",recipient).eq("couple_id",notification.couple_id);
+  const {data:subs,error}=await admin.from("push_subscriptions").select("endpoint,subscription").eq("user_id",recipient).eq("couple_id",notification.couple_id);
   if(error){console.error("subscription lookup failed");return {sent:0,devices:0,pushReady:false};}
   const devices=subs?.length??0;
   const publicKey=Deno.env.get("VAPID_PUBLIC_KEY");
@@ -130,7 +130,14 @@ async function deliver(admin:any,recipient:string,notification:any) {
     const host=url.hostname.toLowerCase();
     const allowed=host==="fcm.googleapis.com"||host==="updates.push.services.mozilla.com"||host==="push.services.mozilla.com"||host==="web.push.apple.com"||host.endsWith(".notify.windows.com")||host.endsWith(".push.apple.com");
     if(url.protocol!=="https:"||url.username||url.password||(url.port&&url.port!=="443")||!allowed)throw Error("invalid push endpoint");
-    await push.sendNotification(row.subscription,payload,{TTL:3600,timeout:10000});
+    try{
+      await push.sendNotification(row.subscription,payload,{TTL:86400,urgency:"high",timeout:10000});
+    }catch(e){
+      const status=Number((e as any)?.statusCode)||0;
+      console.error("Web push delivery failed",url.hostname,status);
+      if(status===404||status===410)await admin.from("push_subscriptions").delete().eq("user_id",recipient).eq("couple_id",notification.couple_id).eq("endpoint",row.endpoint);
+      throw Error("web push rejected");
+    }
   }));
   return {sent:results.filter(r=>r.status==="fulfilled").length,devices,pushReady:true};
 }
@@ -142,7 +149,7 @@ Deno.serve(async (req:Request)=>{
     if(!bearer?.startsWith("Bearer "))return reply({error:"Oturum gerekli."},401);
     const url=Deno.env.get("SUPABASE_URL")!;
     const admin=createClient(url,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false,autoRefreshToken:false}});
-    const userClient=createClient(url,Deno.env.get("SUPABASE_ANON_KEY")!,{auth:{persistSession:false,autoRefreshToken:false}});
+    const userClient=createClient(url,Deno.env.get("SUPABASE_ANON_KEY")!,{auth:{persistSession:false,autoRefreshToken:false},global:{headers:{Authorization:bearer}}});
     const {data:{user},error:authError}=await userClient.auth.getUser(bearer.slice(7));
     if(authError||!user)return reply({error:"Oturum doğrulanamadı."},401);
     const {data:membership,error:memberError}=await admin.from("couple_members").select("couple_id").eq("user_id",user.id).maybeSingle();
@@ -151,9 +158,13 @@ Deno.serve(async (req:Request)=>{
     if(body.action==="status"){
       const {data}=await admin.from("miss_cooldowns").select("last_sent_at").eq("user_id",user.id).maybeSingle();
       const publicKey=Deno.env.get("VAPID_PUBLIC_KEY");
-      return reply({publicKey:publicKey||null,pushConfigured:!!(publicKey&&Deno.env.get("VAPID_PRIVATE_KEY")),fcmReady:!!Deno.env.get("FCM_SERVICE_ACCOUNT_JSON"),nextAllowedAt:data?new Date(Date.parse(data.last_sent_at)+3600000).toISOString():null});
+      return reply({publicKey:publicKey||null,pushConfigured:!!(publicKey&&Deno.env.get("VAPID_PRIVATE_KEY")),fcmReady:!!(Deno.env.get("FCM_SERVICE_ACCOUNT_JSON")&&Deno.env.get("FCM_ANDROID_API_KEY")),nextAllowedAt:data?new Date(Date.parse(data.last_sent_at)+3600000).toISOString():null});
     }
     if(body.action==="events")return reply(await catalog(admin));
+    if(body.action==="push-test"){
+      const result=await deliver(admin,user.id,{id:crypto.randomUUID(),couple_id:membership.couple_id,title:"Aşk Kokusu 💜",body:"Bildirim bağlantın çalışıyor!"});
+      return reply({success:result.sent>0,...result});
+    }
     const {data:profile}=await admin.from("profiles").select("username").eq("user_id",user.id).maybeSingle();
     const name=safeText(profile?.username||user.user_metadata?.display_name||"",60);
     let result:any;
@@ -166,6 +177,33 @@ Deno.serve(async (req:Request)=>{
       if(error)throw error;
       result=data?.[0];
       if(!result?.accepted)return reply({error:"Bu etkinliği zaten istiyorsun."},409);
+    }else if(body.action==="memory-save"||body.action==="memory"){
+      if(body.action==="memory-save"){
+        const id=String(body.memory_id||"");const title=safeText(body.title,160),note=typeof body.note==="string"?body.note.trim().slice(0,1000):"";
+        const photo=typeof body.photo_path==="string"?body.photo_path:null;
+        if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)||!title)return reply({error:"Geçersiz anı"},400);
+        if(body.memory_date!=null&&!/^\d{4}-\d{2}-\d{2}$/.test(String(body.memory_date)))return reply({error:"Geçersiz tarih"},400);
+        if(photo){
+          const prefix=membership.couple_id+"/";
+          const file=photo.startsWith(prefix)?photo.slice(prefix.length):"";
+          if(!/^[0-9a-f-]{36}\.[a-z0-9]{1,8}$/i.test(file))return reply({error:"Geçersiz fotoğraf"},400);
+          const {data:files,error:storageError}=await admin.storage.from("couple-memories").list(membership.couple_id,{search:file,limit:10});
+          if(storageError||!files?.some((f:any)=>f.name===file))return reply({error:"Yüklenen fotoğraf bulunamadı"},400);
+        }
+        const {error:saveError}=await userClient.from("memories").insert({id,couple_id:membership.couple_id,title,note,memory_date:body.memory_date||null,photo_path:photo});
+        if(saveError){
+          // A retried request can resume delivery only for the same already-saved memory.
+          if(saveError.code!=="23505")throw saveError;
+          const {data:old}=await userClient.from("memories").select("id,photo_path").eq("id",id).eq("couple_id",membership.couple_id).maybeSingle();
+          if(!old||old.photo_path!==photo)return reply({error:"Anı kaydı çakıştı"},409);
+        }
+        if(!photo)return reply({success:true,saved:true,recorded:false,sent:0});
+      }
+      if(typeof body.memory_id!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.memory_id))return reply({error:"Geçersiz anı"},400);
+      const {data:row,error}=await admin.from("couple_notifications").update({memory_delivery_attempted_at:new Date().toISOString()}).eq("memory_id",body.memory_id).eq("sender_id",user.id).eq("couple_id",membership.couple_id).eq("kind","memory").is("memory_delivery_attempted_at",null).select("id,recipient_id").maybeSingle();
+      if(error)throw error;
+      if(!row)return reply({success:true,saved:body.action==="memory-save",recorded:!!(await admin.from("couple_notifications").select("id").eq("memory_id",body.memory_id).eq("sender_id",user.id).eq("couple_id",membership.couple_id).maybeSingle()).data,sent:0,alreadyDispatched:true});
+      result={notification_id:row.id,partner_id:row.recipient_id};
     }else if(!body.action||body.action==="miss"){
       const {data,error}=await admin.rpc("record_miss_notification",{p_sender:user.id,p_display_name:name});
       if(error)throw error;
@@ -179,6 +217,6 @@ Deno.serve(async (req:Request)=>{
       notification=data;
     }
     const [delivery,nativeDelivery]=await Promise.all([deliver(admin,result?.partner_id,notification),deliverFcm(admin,result?.partner_id,notification)]);
-    return reply({success:true,recorded:!!result?.notification_id,nextAllowedAt:result?.next_allowed_at??null,...delivery,...nativeDelivery});
+    return reply({success:true,saved:body.action==="memory-save",recorded:!!result?.notification_id,nextAllowedAt:result?.next_allowed_at??null,...delivery,...nativeDelivery,webSent:delivery.sent,sent:delivery.sent+nativeDelivery.fcmSent});
   }catch(err){console.error("Request failed",(err as any)?.code??"error");return reply({error:"İşlem tamamlanamadı. Tekrar deneyin."},500);}
 });

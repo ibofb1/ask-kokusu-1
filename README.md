@@ -28,3 +28,8 @@ iPhone/iPad iOS/iPadOS 16.4+ için Safari üzerinden Paylaş → Ana Ekrana Ekle
 
 ## Android anlık bildirim (1.3.0)
 Firebase Cloud Messaging (FCM) SDK desteği ve sunucu tarafında özel bildirim belirteci kaydı eklenmiştir. FCM sadece bir uyandırma sinyali gönderir; bildirim içeriği Supabase'den alınır. Gönderici hesabı gizli anahtarı ve Android yapılandırma anahtarı henüz tanımlı değilse 15 saniyelik ön plan kontrolü ve işletim sistemi yönetimli arka plan kontrolü çalışmaya devam eder. Kurulum için android-app/README.md dosyasına bakın.
+
+## Android 1.4.0
+Özel Date albümü daha küçük kartlar ve uygulama içi fotoğraf büyütme ekranı kullanır. Fotoğraflı anı eklendiğinde veritabanında diğer üye için tek bildirim oluşturulur ve kaydetme isteğindeki sunucu tarafı web/Android push gönderimini dener. Web bildirim abonelikleri daha önce izin verildiyse uygulama açıldığında onarılır, Apple ve diğer web push istekleri yüksek öncelikle gönderilir; kullanılamaz abonelikler silinir. Bildirimler bölümünden deneme web bildirimi gönderilebilir. Android gerçek anlık teslimat FCM gönderici ayarlarının tamamlanmasına bağlıdır.
+
+Android 1.4.0'da kullanıcı açıkça başlattığı konum paylaşımını, ekran kilitli veya uygulama arka plandayken, görünür kalıcı Android konum bildirimi ile sürdürebilir. Bildirimden veya Konum ekranından kapatılabilir; en fazla 24 saat sürer, geçmiş tutulmaz, son konum 90 saniye sonra gizlenir. Zorla durdurma veya işletim sisteminin süreci sonlandırması paylaşımı keser ve kendiliğinden yeniden başlatılmaz. iPhone PWA yalnızca ön planda GPS paylaşabilir; arka plan GPS için imzalı native iOS uygulaması gerekir.

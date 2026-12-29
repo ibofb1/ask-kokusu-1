@@ -15,3 +15,6 @@ The SDK is initialized programmatically from public Android app configuration af
 If Google Cloud administration is unavailable to the agent, the owner can run `setup-fcm-server.sh` from their authenticated Google Cloud Shell. It verifies the exact Firebase and Supabase projects, creates a send-only role/account, transfers secrets directly to Supabase, and removes temporary private files. The owner must authorize that operation, enter a temporary Supabase access token securely in the terminal, and revoke that token after use. Never use the full Firebase admin SDK service account for this app.
 
 Build with Gradle 8.10.2, AGP 8.7.3, SDK 35 and JDK 17+. The original signing key is used for updates.
+
+## 1.4.0: Explicit background location
+A user-initiated location foreground service continues while the activity is backgrounded. Android coarse/fine and visible notification permissions are required. A 24-hour, hashed, write-only sharing capability is scoped to the verified user's couple and never permits reading either account. The service has an ongoing notification with a stop action, does not start on boot, uses START_NOT_STICKY, and stops on logout or expiry. Last location is replaced, not logged; unavailable updates expire in 90 seconds. Real-time FCM delivery still requires the separately scoped sender configuration.

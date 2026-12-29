@@ -33,11 +33,19 @@ final class DeviceNotifications {
   SharedPreferences p=prefs(c);String old=p.getString("token",null);
   p.edit().putString("token",token).putString("cursor",cursor==null?"":cursor).putString("cursorId","").remove("fcmReady").commit();
   if(old!=null&&!old.equals(token))revokeAsync(old);
+  ensureBackgroundJob(c);pollAsync(c);refreshFcm(c,null);
+ }
+ static void ensureBackgroundJob(Context c){
+  if(!enabled(c)||!allowed(c))return;
+  JobScheduler jobs=c.getSystemService(JobScheduler.class);
+  if(jobs.getPendingJob(JOB)!=null)return;
   JobInfo job=new JobInfo.Builder(JOB,new ComponentName(c,NotificationJob.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).setPeriodic(15*60*1000L).build();
-  c.getSystemService(JobScheduler.class).schedule(job);pollAsync(c);refreshFcm(c,null);
+  jobs.schedule(job);
  }
  static synchronized void unregister(Context c){
-  String old=prefs(c).getString("token",null);prefs(c).edit().clear().commit();c.getSystemService(JobScheduler.class).cancel(JOB);c.getSystemService(NotificationManager.class).cancelAll();if(old!=null)revokeAsync(old);
+  String old=prefs(c).getString("token",null);prefs(c).edit().clear().commit();c.getSystemService(JobScheduler.class).cancel(JOB);NotificationManager nm=c.getSystemService(NotificationManager.class);
+  // Do not dismiss the user's visible location-sharing status notification.
+  for(android.service.notification.StatusBarNotification n:nm.getActiveNotifications())if(n.getTag()!=null)nm.cancel(n.getTag(),n.getId());if(old!=null)revokeAsync(old);
   try{FirebaseMessaging.getInstance().setAutoInitEnabled(false);FirebaseMessaging.getInstance().deleteToken();}catch(Exception ignored){}
  }
  interface FcmResult {void complete(boolean ready);}
