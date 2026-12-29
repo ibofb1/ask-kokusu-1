@@ -49,7 +49,16 @@ try:
         data=json.loads(resp.read())
         print(data.get('state','unknown'))
 except urllib.error.HTTPError as e:
-    print("HTTP-"+str(e.code))
+    # Report only a server-generated safe diagnostic (the JSON contains no secrets).
+    try: body=json.loads(e.read())
+    except Exception: body={}
+    step=body.get("step")
+    reason=body.get("reason")
+    status=body.get("http_status")
+    if step in ("oauth","fcm") and isinstance(reason,str) and __import__("re").fullmatch(r"[a-z_0-9]{1,40}",reason) and isinstance(status,int):
+        print(f"GOOGLE-{step}-{status}-{reason}")
+    else:
+        print("HTTP-"+str(e.code))
     sys.exit(1)
 except (urllib.error.URLError,TimeoutError):
     print("unknown")
@@ -60,6 +69,14 @@ state="$(setup_request status)"
 if [[ "$state" == completed ]]; then echo 'Bildirim bağlantısı zaten kuruldu.'; exit 0; fi
 [[ "$state" == ready ]] || { echo 'Kurulum kodu geçersiz veya süresi dolmuş.'; exit 1; }
 echo 'Güvenli kurulum bağlantısı hazır.'
+# FCM and installation registration must be enabled. These APIs are free; billing is not changed.
+enabled="$(gcloud services list --enabled --project="$PROJECT" --format='value(config.name)')"
+for api in fcm.googleapis.com firebaseinstallations.googleapis.com; do
+  if ! grep -Fxq "$api" <<<"$enabled"; then
+    echo "Gerekli Firebase API'si açılıyor: $api"
+    gcloud services enable "$api" --project="$PROJECT" --quiet
+  fi
+done
 # Google's management API returns the public Android application configuration.
 curl --fail --silent --show-error -H "Authorization: Bearer $(gcloud auth print-access-token)" \
   "https://firebase.googleapis.com/v1beta1/projects/$PROJECT/androidApps/$APP_ID/config" > "$WORK/android-config-response.json"
@@ -91,29 +108,46 @@ import json,sys
 policy=json.load(open(sys.argv[1]));member='serviceAccount:'+sys.argv[2];role=sys.argv[3]
 assert all(b['role']==role for b in policy.get('bindings',[]) if member in b.get('members',[])),'Existing account has unexpected permissions; aborting.'
 PY
-gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$ACCOUNT" --role="$ROLE" --condition=None --quiet >/dev/null
+# Do not rewrite an existing unconditional binding: it has already had time to propagate.
+if ! python3 - "$WORK/iam.json" "$ACCOUNT" "$ROLE" <<'PYIAM'
+import json,sys
+policy=json.load(open(sys.argv[1]))
+sys.exit(0 if any(b['role']==sys.argv[3] and not b.get('condition') and 'serviceAccount:'+sys.argv[2] in b.get('members',[]) for b in policy.get('bindings',[])) else 1)
+PYIAM
+then
+  gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$ACCOUNT" --role="$ROLE" --condition=None --quiet >/dev/null
+fi
 gcloud iam service-accounts keys create "$WORK/fcm-service-key.json" --iam-account="$ACCOUNT" --project="$PROJECT" --quiet >/dev/null
 KEY_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["private_key_id"])' "$WORK/fcm-service-key.json")"
-# The server verifies OAuth + the FCM send permission before saving to encrypted Vault.
-# IAM changes can take a short time to propagate. Never print any private key.
+# Google documents that new service-account keys may require 60 seconds or more.
+# Wait before the first attempt and back off only on propagation/transient errors.
+echo "Google yeni anahtarı etkinleştiriyor. İlk kontrol 75 saniye sonra yapılacak."
+sleep 75
 UPLOADING=1
-for attempt in 1 2 3 4; do
+result=""
+for attempt in 1 2 3; do
   result="$(setup_request save)" || true
   if [[ "$result" == completed ]]; then SAVED=1; break; fi
+  echo "Doğrulama sonucu: $result"
   status="$(setup_request status)" || true
   if [[ "$status" == completed ]]; then SAVED=1; break; fi
-  if [[ "$result" == HTTP-422 && "$status" == ready ]]; then
-    echo "Google izinlerinin yayılması bekleniyor ($attempt/4)."; sleep 12
-  else
-    break
-  fi
+  if [[ "$status" != ready ]]; then break; fi
+  case "$result" in
+    GOOGLE-*-*-key_not_ready|GOOGLE-*-*-invalid_grant|GOOGLE-fcm-403-permission_denied|GOOGLE-*-*-temporary)
+      if [[ "$attempt" == 3 ]]; then break; fi
+      delay=$((45 * attempt))
+      echo "Google izinlerinin yayılması bekleniyor: ${delay} saniye."
+      sleep "$delay";;
+    *) break;;
+  esac
 done
 if [[ "$SAVED" != 1 ]]; then
   status="$(setup_request status)" || true
   if [[ "$status" == completed ]]; then SAVED=1
+  elif [[ "$status" == ready && "$result" == GOOGLE-* ]]; then UPLOADING=0
   elif [[ "$status" == ready && "$result" == HTTP-422 ]]; then UPLOADING=0
   fi
 fi
-[[ "$SAVED" == 1 ]] || { echo 'Kurulum tamamlanamadı. Üstteki hata kodunu ilet; gizli anahtarı paylaşma.'; exit 1; }
+[[ "$SAVED" == 1 ]] || { echo "Kurulum tamamlanamadı. Hata kodu: $result (gizli anahtarı paylaşma)."; exit 1; }
 echo 'BAŞARILI: Google FCM gönderim yetkisi doğrulandı ve şifreli Supabase kasasına kaydedildi.'
 echo 'Android uygulamasında Bildirimler > Cihaz bildirimlerini kontrol et düğmesine bas.'

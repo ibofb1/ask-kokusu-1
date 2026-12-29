@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {transform} from 'esbuild'
-let handler,state='ready',saved=true,googleOkay=true
+let handler,state='ready',saved=true,googleOkay=true,oauthFailure=null,fcmFailure=null
 const calls=[],googleCalls=[]
 const code='a'.repeat(64),project='ask-kokusu-ibosu-2026'
 const fakeKey='AIza'+'a'.repeat(35)
@@ -12,6 +12,8 @@ const sa={type:'service_account',project_id:project,client_email:'ask-kokusu-not
 globalThis.__setupClient=()=>({rpc:async(name,args)=>{calls.push({name,args});return {data:name==='ask_fcm_setup_save'?saved:state,error:null}}})
 globalThis.__setupFetch=async(url,options)=>{
  googleCalls.push({url,options})
+ if(url.includes('oauth2')&&oauthFailure)return new Response(JSON.stringify(oauthFailure),{status:400})
+ if(url.includes('fcm.googleapis')&&fcmFailure)return new Response(JSON.stringify(fcmFailure),{status:403})
  return new Response(JSON.stringify(url.includes('oauth2')?{access_token:'mock-token'}:{}),{status:googleOkay?200:403})
 }
 globalThis.Deno={env:{get:()=>''},serve:fn=>{handler=fn}}
@@ -52,4 +54,23 @@ test('verified dry-run FCM authorization saves only the restricted fields',async
  assert.equal(save.args.p_config.service.token_uri,undefined)
  assert.equal(save.args.p_config.api_key,fakeKey)
  assert.notEqual(save.args.p_hash,code)
+})
+
+test('Google key propagation error is distinguished from FCM permission and does not leak Google raw messages',async()=>{
+ state='ready';googleOkay=true;oauthFailure={error:'invalid_grant',error_description:'Invalid JWT Signature. NONPUBLIC-SECRET-DIAGNOSTIC'}
+ calls.length=0;googleCalls.length=0
+ const first=await send({action:'save',service:sa,api_key:fakeKey})
+ assert.equal(first.status,422)
+ const detail=await first.json()
+ assert.deepEqual(detail,{error:'Google rejected the send-only credential',step:'oauth',reason:'key_not_ready',http_status:400})
+ assert.ok(!calls.some(x=>x.name==='ask_fcm_setup_save'))
+ oauthFailure=null;fcmFailure={error:{status:'PERMISSION_DENIED',message:'DO NOT EXPOSE THIS',details:[]}}
+ const second=await send({action:'save',service:sa,api_key:fakeKey})
+ assert.equal(second.status,422)
+ assert.deepEqual(await second.json(),{error:'Google rejected the send-only credential',step:'fcm',reason:'permission_denied',http_status:403})
+ assert.ok(!calls.some(x=>x.name==='ask_fcm_setup_save'))
+ fcmFailure={error:{status:'PERMISSION_DENIED',details:[{reason:'SERVICE_DISABLED'}]}}
+ const third=await send({action:'save',service:sa,api_key:fakeKey})
+ assert.equal((await third.json()).reason,'service_disabled')
+ oauthFailure=null;fcmFailure=null
 })
