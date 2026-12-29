@@ -11,18 +11,18 @@ const keyPair=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusL
 const keyData=new Uint8Array(await crypto.subtle.exportKey('pkcs8',keyPair.privateKey))
 const pem='-----BEGIN PRIVATE KEY-----\n'+Buffer.from(keyData).toString('base64')+'\n-----END PRIVATE KEY-----\n'
 const credential=JSON.stringify({project_id:'ask-kokusu-ibosu-2026',client_email:'test-notifier@example.invalid',private_key:pem})
-let configured=false
-globalThis.Deno={env:{get:name=>name==='FCM_SERVICE_ACCOUNT_JSON'&&configured?credential:undefined}}
+let configured=false,vault=false
+globalThis.Deno={env:{get:name=>configured?(name==='FCM_SERVICE_ACCOUNT_JSON'?credential:name==='FCM_ANDROID_API_KEY'?'AIza'+'a'.repeat(35):undefined):undefined}}
 const queryCalls=[]
 const rows=[{token_hash:'test-device-hash',fcm_token:'TEST_DEVICE_FCM_TOKEN'}]
-const admin={from(name){queryCalls.push(['from',name]);const chain={select(v){queryCalls.push(['select',v]);return chain},eq(k,v){queryCalls.push(['eq',k,v]);return chain},gt(k,v){queryCalls.push(['gt',k,v]);return chain},not(k,o,v){queryCalls.push(['not',k,o,v]);return chain},limit(){return Promise.resolve({data:rows,error:null})}};return chain}}
+const admin={rpc:async(name)=>{assert.equal(name,'ask_fcm_config');return {data:vault?{service:JSON.parse(credential),api_key:'AIza'+'b'.repeat(35)}:null,error:null}},from(name){queryCalls.push(['from',name]);const chain={select(v){queryCalls.push(['select',v]);return chain},eq(k,v){queryCalls.push(['eq',k,v]);return chain},gt(k,v){queryCalls.push(['gt',k,v]);return chain},not(k,o,v){queryCalls.push(['not',k,o,v]);return chain},limit(){return Promise.resolve({data:rows,error:null})}};return chain}}
 test('without credentials delivery falls back safely without any backend lookup',async()=>{
-  configured=false;queryCalls.length=0
+  configured=false;vault=false;queryCalls.length=0
   assert.deepEqual(await deliverFcm(admin,'partner',{id:'n',couple_id:'pair'}),{fcmReady:false,fcmSent:0,fcmDevices:0})
   assert.equal(queryCalls.length,0)
 })
-test('FCM uses a scoped Google access token and a minimal private wake-up message',async()=>{
- configured=true;queryCalls.length=0;const fetched=[]
+test('Vault FCM uses a scoped Google access token and a minimal private wake-up message',async()=>{
+ configured=false;vault=true;queryCalls.length=0;const fetched=[]
  const previous=globalThis.fetch;globalThis.fetch=async(url,opts)=>{
    fetched.push([url,opts])
    if(url==='https://oauth2.googleapis.com/token'){
