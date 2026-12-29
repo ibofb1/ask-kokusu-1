@@ -18,3 +18,15 @@ Build with Gradle 8.10.2, AGP 8.7.3, SDK 35 and JDK 17+. The original signing ke
 
 ## 1.4.0: Explicit background location
 A user-initiated location foreground service continues while the activity is backgrounded. Android coarse/fine and visible notification permissions are required. A 24-hour, hashed, write-only sharing capability is scoped to the verified user's couple and never permits reading either account. The service has an ongoing notification with a stop action, does not start on boot, uses START_NOT_STICKY, and stops on logout or expiry. Last location is replaced, not logged; unavailable updates expire in 90 seconds. Real-time FCM delivery still requires the separately scoped sender configuration.
+
+### One-time FCM provisioning (no Supabase personal access token)
+The project owner can run `setup-fcm-once.sh <one-time-setup-code>` in their
+authenticated Google Cloud Shell. The setup code is a short-lived, single-use
+write capability issued by the operator; it is not an account credential.
+The script creates/uses only the restricted FCM sender, checks the project and
+the exact custom role, obtains the public SDK configuration, and sends the
+minimal credential into Supabase Vault through the dedicated setup function.
+The server validates a no-delivery FCM request before accepting the credential.
+No credential is printed or committed. The device can then bind its FCM token
+using the existing APK (Settings → Bildirimler → Cihaz bildirimlerini kontrol et).
+Do not use expired setup codes or paste private keys into chat.

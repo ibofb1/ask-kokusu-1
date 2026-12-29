@@ -2,6 +2,14 @@ import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 const ORIGIN="https://ask-kokusu-1.vercel.app";
 const cors={"Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Cache-Control":"no-store","Vary":"Origin"};
 function out(body:unknown,status=200){return Response.json(body,{status,headers:cors});}
+async function fcmConfig(admin:any){
+  const raw=Deno.env.get("FCM_SERVICE_ACCOUNT_JSON"),key=Deno.env.get("FCM_ANDROID_API_KEY");
+  const {data,error}=await admin.rpc("ask_fcm_config");
+  if(!error&&data?.service&&typeof data.api_key==="string"&&/^AIza[A-Za-z0-9_-]{30,60}$/.test(data.api_key))return data.api_key;
+  if(raw&&key&&/^AIza[A-Za-z0-9_-]{30,60}$/.test(key))return key;
+  if(error)console.error("FCM config unavailable");
+  return null;
+}
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const stamp=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 async function hash(token:string){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token))),x=>x.toString(16).padStart(2,"0")).join("");}
@@ -41,8 +49,8 @@ Deno.serve(async(req)=>{
     if(memError)throw memError;
     if(!membership)return out({error:"Eşleşme sona erdi"},403);
     if(body.action==="fcm_config"){
-      const key=Deno.env.get("FCM_ANDROID_API_KEY");
-      const ready=!!Deno.env.get("FCM_SERVICE_ACCOUNT_JSON")&&typeof key==="string"&&/^AIza[A-Za-z0-9_-]{30,60}$/.test(key);
+      const key=await fcmConfig(admin);
+      const ready=!!key;
       return out({fcm_ready:ready,api_key:ready?key:null});
     }
     if(body.action==="bind_fcm"){
@@ -54,7 +62,7 @@ Deno.serve(async(req)=>{
       const {data:bound,error:bindError}=await admin.from("android_notification_devices").update({fcm_token:fcm,expires_at:new Date(Date.now()+90*86400000).toISOString()}).eq("token_hash",tokenHash).gt("expires_at",new Date().toISOString()).select("token_hash").maybeSingle();
       if(bindError)throw bindError;
       if(!bound)return out({error:"Cihaz kaydı sona erdi"},401);
-      return out({ok:true,fcm_ready:!!Deno.env.get("FCM_SERVICE_ACCOUNT_JSON")});
+      return out({ok:true,fcm_ready:!!(await fcmConfig(admin))});
     }
     // A device token can read ONLY new notifications for the verified recipient in its original couple.
     let query=admin.from("couple_notifications").select("id,title,body,created_at").eq("recipient_id",device.user_id).eq("couple_id",device.couple_id).is("read_at",null).gte("created_at",device.created_at);

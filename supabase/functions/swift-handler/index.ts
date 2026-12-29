@@ -71,16 +71,22 @@ async function catalog(admin: any) {
   }
   return {events:cached?.events??[],refreshed_at:cached?.refreshed_at??null,stale:true};
 }
-// Firebase HTTP v1. Private key lives only in the Edge Function secret store.
+// Firebase HTTP v1. Private key lives in server secrets or the restricted encrypted Vault.
 const projectId="ask-kokusu-ibosu-2026";
-let fcmAccess:{value:string,expires:number}|null=null;
+let fcmAccess:{value:string,expires:number,keyId:string}|null=null;
+async function fcmConfig(admin:any){
+  const raw=Deno.env.get("FCM_SERVICE_ACCOUNT_JSON"),api_key=Deno.env.get("FCM_ANDROID_API_KEY");
+  const {data,error}=await admin.rpc("ask_fcm_config");
+  if(!error&&data?.service&&data?.api_key)return data;
+  if(raw&&api_key){try{return {service:JSON.parse(raw),api_key};}catch{}}
+  if(error)console.error("FCM config unavailable");
+  return null;
+}
 const b64=(bytes:Uint8Array)=>btoa(String.fromCharCode(...bytes)).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
 const enc=(data:unknown)=>b64(new TextEncoder().encode(JSON.stringify(data)));
-async function accessToken(){
-  if(fcmAccess&&fcmAccess.expires>Date.now()+300000)return fcmAccess.value;
-  const raw=Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
-  if(!raw)throw Error("FCM is not configured");
-  const sa=JSON.parse(raw);
+async function accessToken(sa:any){
+  if(fcmAccess&&fcmAccess.keyId===sa?.private_key_id&&fcmAccess.expires>Date.now()+300000)return fcmAccess.value;
+  if(!sa)throw Error("FCM is not configured");
   if(sa.project_id!==projectId||typeof sa.client_email!=="string"||typeof sa.private_key!=="string")throw Error("FCM credential mismatch");
   const pem=sa.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,"");
   const key=await crypto.subtle.importKey("pkcs8",Uint8Array.from(atob(pem),x=>x.charCodeAt(0)),{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
@@ -91,18 +97,19 @@ async function accessToken(){
   if(!resp.ok)throw Error("FCM authorization failed");
   const data=await resp.json();
   if(typeof data.access_token!=="string")throw Error("FCM authorization response invalid");
-  fcmAccess={value:data.access_token,expires:Date.now()+(Number(data.expires_in)||3600)*1000};
+  fcmAccess={value:data.access_token,expires:Date.now()+(Number(data.expires_in)||3600)*1000,keyId:sa.private_key_id||""};
   return fcmAccess.value;
 }
 async function deliverFcm(admin:any,recipient:string,notification:any){
-  const fcmReady=!!Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
+  const config=await fcmConfig(admin);
+  const fcmReady=!!config;
   if(!fcmReady||!recipient||!notification)return {fcmReady,fcmSent:0,fcmDevices:0};
   try{
     const {data:rows,error}=await admin.from("android_notification_devices").select("token_hash,fcm_token").eq("user_id",recipient).eq("couple_id",notification.couple_id).gt("expires_at",new Date().toISOString()).not("fcm_token","is",null).limit(10);
     if(error)throw error;
     const devices=rows?.length??0;
     if(!devices)return {fcmReady,fcmSent:0,fcmDevices:0};
-    const access=await accessToken();
+    const access=await accessToken(config.service);
     const results=await Promise.allSettled(rows.map(async(row:any)=>{
       const resp=await fetch("https://fcm.googleapis.com/v1/projects/"+projectId+"/messages:send",{method:"POST",headers:{"Authorization":"Bearer "+access,"Content-Type":"application/json"},body:JSON.stringify({message:{token:row.fcm_token,data:{kind:"partner-notification"},android:{priority:"HIGH",ttl:"3600s",collapse_key:"ask-kokusu-notification"}}}),signal:AbortSignal.timeout(9000)});
       if(!resp.ok){
@@ -158,7 +165,7 @@ Deno.serve(async (req:Request)=>{
     if(body.action==="status"){
       const {data}=await admin.from("miss_cooldowns").select("last_sent_at").eq("user_id",user.id).maybeSingle();
       const publicKey=Deno.env.get("VAPID_PUBLIC_KEY");
-      return reply({publicKey:publicKey||null,pushConfigured:!!(publicKey&&Deno.env.get("VAPID_PRIVATE_KEY")),fcmReady:!!(Deno.env.get("FCM_SERVICE_ACCOUNT_JSON")&&Deno.env.get("FCM_ANDROID_API_KEY")),nextAllowedAt:data?new Date(Date.parse(data.last_sent_at)+3600000).toISOString():null});
+      return reply({publicKey:publicKey||null,pushConfigured:!!(publicKey&&Deno.env.get("VAPID_PRIVATE_KEY")),fcmReady:!!(await fcmConfig(admin)),nextAllowedAt:data?new Date(Date.parse(data.last_sent_at)+3600000).toISOString():null});
     }
     if(body.action==="events")return reply(await catalog(admin));
     if(body.action==="push-test"){
