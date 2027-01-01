@@ -1,0 +1,37 @@
+.tosi-head,.tosi-coins,.tosi-products b,.tosi-tabs{display:flex;align-items:center;justify-content:center;gap:6px}
+.tosi-head{justify-content:space-between;flex-wrap:wrap}
+.tosi-head h2{margin:0;font-size:21px}
+.tosi-coins,.tosi-products b{color:#88510d;background:#fff1cc;border-radius:25px;font-size:13px;padding:8px 11px}
+.tosi-scene{position:relative;display:grid;justify-items:center;gap:9px;margin:15px 0;padding:14px;background:radial-gradient(ellipse at center,#fffcfa,#f4eaff 70%,#ede0ff);border-radius:22px}
+.tosi-scene.asleep{background:linear-gradient(135deg,#493966,#8271ac)}
+.tosi-scene span,.tosi-scene button{background:white;border-radius:24px;font-weight:600;font-size:13px;padding:7px 13px;color:#62418b}
+.tosi-scene button{position:absolute;bottom:12px;right:12px;border:0;cursor:pointer;padding:11px;display:flex}
+.tosi-art{display:block;pointer-events:none;width:100%;height:100%}
+.tosi-scene .tosi-art{height:205px;filter:drop-shadow(0 7px 4px #5b35621c)}
+.tosi .tosi-scene .tosi-art{height:clamp(200px,32vh,300px)}
+.tosi-tabs{background:#f6f2fc;border-radius:15px;padding:4px;gap:1px}
+.tosi-tabs button,.tosi-products button{cursor:pointer;background:transparent;border:none;color:#695778;font-size:13px;font-weight:600}
+.tosi-tabs button{flex:auto;padding:11px 3px;border-radius:12px}
+.tosi-tabs button[aria-pressed=true]{background:#7951b5;color:white}
+.tosi-products{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}
+.tosi-products button{display:grid;justify-items:center;gap:7px;border:2px solid #f1eafa;border-radius:18px;padding:10px 5px;color:#442d5b;min-width:0}
+.tosi-products button[aria-pressed=true]{border-color:#9760d9;background:#faf6ff}
+.tosi-products .tosi-art{height:78px}
+.tosi-products b{font-size:12px;padding:4px 10px}
+.tosi-shop p{color:#735d87}
+@media(max-width:480px){.panel.wide.tosi{padding:13px}.tosi-shop .tosi-head h2{font-size:16px}.tosi-shop .subtle,.tosi-coins{font-size:12px;padding:8px}.tosi-tabs button{font-size:12px}}
+.shop-nav{display:flex;gap:18px;margin:16px 0;border-bottom:1px solid #efe6fc}
+.shop-nav button{flex:1;border:none;background:none;padding:10px 0;color:#79698a;font-weight:700;font-size:14px;cursor:pointer}
+.shop-nav button[aria-pressed=true]{color:#7943bf;box-shadow:inset 0 -3px #9559d8}
+.pati-task,.pati-progress,.pati-gift{display:flex;align-items:center;gap:10px;text-align:left;font-size:13px}
+.pati-task{padding:14px 1px;border-bottom:1px solid #f1ebf8}
+.pati-task i{flex:none;border-radius:50%;height:20px;width:20px;border:2px solid #dfd2ee;display:grid;place-items:center}
+.pati-task.complete i{background:#258469;border-color:#258469;color:white}
+.pati-task b,.pati-progress strong{margin-left:auto;white-space:nowrap;color:#915509;font-size:12px}
+.pati-task.complete b{color:#258469}
+.pati-progress{color:#623d8b;margin:19px 0 4px;font-size:14px}
+.pati-progress strong{color:#7849ae}
+.pati-gift{padding:15px 10px;color:#65339c;background:linear-gradient(110deg,#f6edff,#ffeaf2);border-radius:15px;margin:15px 0}
+.pati-gift svg{flex:none}
+.pati-gift p{margin:4px 0 0;font-size:12px}
+.pati-gift button{margin-left:auto}

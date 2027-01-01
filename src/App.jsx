@@ -1,5 +1,6 @@
+import {Pet,TosiRoom} from './Tosi'
 import React,{useEffect,useState,useCallback,useRef} from 'react'
-import {Heart,CalendarDays,Sparkles,PawPrint,Music2,Camera,Clock3,LockKeyhole,Bell,LogOut,Settings,Plus,Check,ArrowUpRight,Image,Gift,Utensils,Moon,Shirt,RefreshCw,CheckCircle2,Trash2,Film,MapPin,X} from 'lucide-react'
+import {Heart,CalendarDays,Sparkles,PawPrint,Music2,Camera,Clock3,LockKeyhole,Bell,LogOut,Settings,Plus,Check,ArrowUpRight,Image,Gift,Utensils,Moon,RefreshCw,CheckCircle2,Trash2,Film,MapPin,X} from 'lucide-react'
 import {supabase} from './lib/supabase'
 import Movies from './Movies'
 import Locations from './Locations'
@@ -19,20 +20,33 @@ function Countdown({meeting,now,small=false}){
  if(!p)return <div className="empty"><CalendarDays size={27}/><p>Henüz buluşma tarihi yok.</p></div>
  return <><div className={'counter '+(small?'compact':'')}>{[[p.days,'Gün'],[p.hours,'Saat'],[p.minutes,'Dakika'],[p.seconds,'Saniye']].map(([val,label])=><div key={label}><strong>{String(val).padStart(2,'0')}</strong><small>{label}</small></div>)}</div><p className="love-line">{p.ms>0?'Az kaldı sevgilim… 💜':'Kavuşma gününüz geldi! 💗'}</p></>
 }
-function Cat({pet,stats}){
- const hungry=stats.hunger>=55, sleeping=pet?.sleeping
- return <div className={'cat-room '+(sleeping?'night':'')}>
-  <div className="room-star s1">✦</div><div className="room-star s2">♡</div><div className="room-star s3">✧</div>
-  <div className={'cat '+(hungry?'hungry':'')+(sleeping?' sleepy':'')} style={{'--bow':pet?.outfit==='Pembe'?'#e689b6':pet?.outfit==='Mavi'?'#7ba8df':'#a67bda'}}>
-   <div className="cat-ear left"/><div className="cat-ear right"/><div className="cat-tail"/><div className="cat-body"/><div className="cat-head"><span className="cat-eye left"/><span className="cat-eye right"/><span className="cat-blush left"/><span className="cat-blush right"/><span className="cat-nose"/><span className="cat-mouth"/></div><div className="cat-bow">♥</div><div className="cat-paw left"/><div className="cat-paw right"/>
-  </div>
-  <div className={'food-bowl '+(hungry?'empty-bowl':'')}>{hungry?'':'•••'}</div>
-  <div className="cat-speech">{sleeping?'Zzz…':hungry?'Biraz acıktım 🥺':'Çok mutluyum! 💜'}</div>
- </div>
-}
 export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authError}){
  const [tab,setTab]=useState('home'),[now,setNow]=useState(Date.now())
  const [settings,setSettings]=useState({}),[meetingDraft,setMeetingDraft]=useState(null),[relationshipDraft,setRelationshipDraft]=useState(null)
+ const [shop,setShop]=useState(null)
+ const updateShop=data=>setShop(old=>old?.couple_id===coupleId && old.revision>data.revision?old:data)
+ const day=istanbulDay(now)
+ const earn=useCallback(async event=>{
+  try{
+   const {data,error}=await supabase.rpc('pati_event',{p_couple:coupleId,p_event:event}).single()
+   if(error)return false
+   updateShop(data)
+   return true
+  }catch{return false}
+ },[coupleId])
+ useEffect(()=>{
+  const login=()=>{if(document.visibilityState==='visible')earn('login')}
+  login()
+  document.addEventListener('visibilitychange',login)
+  window.addEventListener('online',login)
+  return ()=>{document.removeEventListener('visibilitychange',login);window.removeEventListener('online',login)}
+ },[day,earn])
+ const dress=async(slot,item,buy)=>{
+  const {data,error}=await supabase.rpc('tosi_dress',{p_couple:coupleId,p_slot:slot,p_item:item,p_buy:buy}).single()
+  if(error)throw error
+  updateShop(data)
+ }
+ const wardrobe=shop?.couple_id===coupleId?shop:null
  const [pet,setPet]=useState(null),[memories,setMemories]=useState([]),[interests,setInterests]=useState([]),[plans,setPlans]=useState([]),[notifications,setNotifications]=useState([]),[cooldown,setCooldown]=useState(null),[profile,setProfile]=useState(null)
  const [displayName,setDisplayName]=useState(''),[nameEditing,setNameEditing]=useState(false)
  const [busy,setBusy]=useState(''),[status,setStatus]=useState(''),[dataError,setDataError]=useState(''),[synced,setSynced]=useState(false),[unread,setUnread]=useState(0)
@@ -50,6 +64,7 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
   try{
    const tasks=[
     ['settings',supabase.from('shared_settings').select('*').eq('couple_id',coupleId).maybeSingle()],
+    ['shop',supabase.from('tosi_shop').select('*').eq('couple_id',coupleId).maybeSingle()],
     ['pet',supabase.from('pet_state').select('*').eq('couple_id',coupleId).maybeSingle()],
     ['memories',supabase.from('memories').select('*').eq('couple_id',coupleId).order('memory_date',{ascending:false}).order('created_at',{ascending:false})],
     ['interests',supabase.from('activity_interests').select('*').eq('couple_id',coupleId).order('created_at',{ascending:false})],
@@ -65,6 +80,7 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
     if(r.error){errors.push(name);continue}
     const d=r.data
     if(name==='settings')setSettings(d||{})
+    if(name==='shop')updateShop(d||{couple_id:coupleId,balance:0,owned:[],equipped:{},revision:0})
     if(name==='pet')setPet(d)
     if(name==='interests')setInterests(d||[])
     if(name==='plans')setPlans(d||[])
@@ -84,7 +100,7 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
  useEffect(()=>{
   active.current=true;refresh()
   const channel=supabase.channel('couple-'+coupleId+'-'+uid)
-  for(const table of ['shared_settings','pet_state','memories','activity_interests','couple_plans'])channel.on('postgres_changes',{event:'*',schema:'public',table,filter:'couple_id=eq.'+coupleId},refresh)
+  for(const table of ['shared_settings','tosi_shop','pet_state','memories','activity_interests','couple_plans'])channel.on('postgres_changes',{event:'*',schema:'public',table,filter:'couple_id=eq.'+coupleId},refresh)
   channel.on('postgres_changes',{event:'*',schema:'public',table:'couple_notifications',filter:'recipient_id=eq.'+uid},refresh)
   channel.on('postgres_changes',{event:'*',schema:'public',table:'miss_cooldowns',filter:'user_id=eq.'+uid},refresh).subscribe()
   const poll=setInterval(refresh,15000)
@@ -116,12 +132,13 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
   const {error}=await supabase.from('shared_settings').upsert({couple_id:coupleId,[field]:value||null,updated_at:new Date().toISOString()},{onConflict:'couple_id'})
   if(error)throw error
   setSettings(x=>({...x,[field]:value||null}))
-  if(field==='meeting_date')setMeetingDraft(null);else setRelationshipDraft(null)
+  if(field==='meeting_date'){setMeetingDraft(null);earn('meet')}else setRelationshipDraft(null)
   setStatus('İkiniz için kaydedildi. 💜')
  })
  const miss=()=>action('miss',async()=>{
    if(remaining>0)return
    const result=await invoke('miss')
+   if(result.sent||result.recorded)earn('miss')
    if(result.nextAllowedAt)setCooldown(Date.parse(result.nextAllowedAt))
    setStatus(result.sent>0?'Özlem bildirimin gönderildi! 💜':result.recorded?'Özlemin ortak bildirim merkezine ulaştı. Cihaz bildirimleri açıksa sevgiline iletilir. 💜':'Özlem kaydedilemedi.')
    await refresh()
@@ -157,6 +174,7 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
      if(!existing)throw e
      result={saved:true,recorded:!!path}
     }
+    if(path)earn('photo')
     setMemory({...emptyMemory,memory_date:localDate()});setShowMemory(false)
     setStatus(path?(result.sent>0?'Anınız saklandı, sevgiline bildirim gönderildi. 💜':result.recorded?'Anınız ve sevgilinin bildirimi kaydedildi. 💜':'Anınız ikiniz için saklandı. 💜'):'Anınız ikiniz için saklandı. 💜')
     await refresh()
@@ -172,13 +190,13 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
   setManual('');setStatus(result.sent?'Sevgiline bildirim gönderildi. 💜':result.recorded?'İsteğin sevgilinin bildirim merkezine eklendi. 💜':'İsteğin kaydedildi. 💜')
   await refresh()
  })
- const feed=()=>action('feed',async()=>{const {data,error}=await supabase.rpc('feed_tosi',{p_couple:coupleId});if(error)throw error;setPet(data);setStatus('Tosi’nin karnı doydu! 💜');await refresh()})
- const petUpdate=(patch,message)=>action('pet',async()=>{const {error}=await supabase.from('pet_state').upsert({couple_id:coupleId,...patch,updated_at:new Date().toISOString()},{onConflict:'couple_id'});if(error)throw error;setPet(x=>({...x,...patch}));setStatus(message);await refresh()})
+ const feed=()=>action('feed',async()=>{const {data,error}=await supabase.rpc('feed_tosi',{p_couple:coupleId});if(error)throw error;setPet(data);earn('feed');setStatus('Tosi’nin karnı doydu! 💜');await refresh()})
+ const petUpdate=(patch,message)=>action('pet',async()=>{const {error}=await supabase.from('pet_state').upsert({couple_id:coupleId,...patch,updated_at:new Date().toISOString()},{onConflict:'couple_id'});if(error)throw error;setPet(x=>({...x,...patch}));if(patch.sleeping)earn('sleep');if('happiness' in patch)earn('love');setStatus(message);await refresh()})
  const addPlan=e=>{e.preventDefault();action('plan',async()=>{
   if(!planTitle.trim())throw Error('Başlık gerekli.')
   const {error}=await supabase.from('couple_plans').insert({couple_id:coupleId,kind:planKind,title:planTitle.trim(),due_date:planKind==='special_date'?planDate||null:null})
   if(error)throw error
-  setPlanTitle('');setPlanDate('');await refresh()
+  earn('plan');setPlanTitle('');setPlanDate('');await refresh()
  })}
  const togglePlan=p=>action('plan',async()=>{const {error}=await supabase.from('couple_plans').update({done:!p.done}).eq('id',p.id);if(error)throw error;await refresh()})
  const readAll=()=>action('read',async()=>{const {error}=await supabase.from('couple_notifications').update({read_at:new Date().toISOString()}).eq('recipient_id',uid).is('read_at',null);if(error)throw error;await refresh()})
@@ -202,9 +220,9 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
    <section className="hero"><div><span className="pill">♥ sadece ikinize özel</span><h2>Mesafeler var,<br/>ama biz <em>birlikteyiz.</em></h2><p>Her gün birbirinize biraz daha yakın.</p>
     <div className="actions"><button className="primary" disabled={!!busy||remaining>0} onClick={miss}><Heart size={17} fill="currentColor"/>Seni Özledim</button><button className="subtle" onClick={enablePush} disabled={!!busy}><Bell size={16}/>{pushEnabled?'Bildirimleri kontrol et':'Bildirimleri Aç'}</button></div>
     <p className="cooldown">{timeLeft(remaining)}</p></div><div className="hero-art">💌<span>♡</span></div></section>
-   <DailySong day={istanbulDay(now)}/>
+   <DailySong day={day} earn={earn}/>
    <div className="grid two"><article className="panel"><div className="panel-head"><span className="iconbox"><CalendarDays/></span><span className="muted">BİR SONRAKİ BULUŞMA</span></div><h3>{meeting?formatDate(meeting):'Tarihinizi belirleyin'}</h3><Countdown meeting={meeting} now={now} small/><button className="subtle" onClick={()=>switchTab('countdown')}>Tarihi belirle</button></article>
-   <article className="panel"><div className="panel-head"><span className="iconbox pink"><PawPrint/></span><span className="muted">ORTAK DOSTUNUZ</span></div><h3>Tosi</h3><p>{stats.hunger>=55?'Tosi biraz acıkmış.':'Tosi tok ve mutlu!'} 💜</p><Cat pet={pet} stats={stats}/><button className="subtle" onClick={()=>switchTab('tosi')}>Tosi’yi gör</button></article></div>
+   <article className="panel"><div className="panel-head"><span className="iconbox pink"><PawPrint/></span><span className="muted">ORTAK DOSTUNUZ</span></div><h3>Tosi</h3><p>{stats.hunger>=55?'Tosi biraz acıkmış.':'Tosi tok ve mutlu!'} 💜</p><Pet shop={wardrobe} pet={pet} stats={stats}/><button className="subtle" onClick={()=>switchTab('tosi')}>Tosi’yi gör</button></article></div>
   </>}
   {tab==='countdown'&&<section className="panel wide"><div className="big-emoji">🗓️</div><h2>Kavuşma Sayacı</h2><p>Bir sonraki buluşma tarihinizi belirleyin. Tarih olmadan sayaç başlamaz.</p><div className="actions"><input aria-label="Buluşma tarihi" type="date" value={meetingDraft??meeting} onChange={e=>setMeetingDraft(e.target.value)}/><button className="primary" disabled={!!busy||!(meetingDraft??meeting)} onClick={()=>saveSetting('meeting_date',meetingDraft??meeting)}>İkimiz için kaydet</button>{meeting&&<button className="subtle" disabled={!!busy} onClick={()=>saveSetting('meeting_date',null)}>Tarihi kaldır</button>}</div><Countdown meeting={meeting} now={now}/></section>}
   {tab==='date'&&<section className="panel wide"><div className="section-row"><div><h2>Biriktirdiğiniz anılar</h2><p>Fotoğraflarınız yalnızca ortak dünyanızda görünür.</p></div><button className="primary" onClick={()=>setShowMemory(x=>!x)}><Plus size={16}/>Anı ekle</button></div>
@@ -220,9 +238,9 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
   <h3>Ortak planlarınız</h3>{groups.length?groups.map(e=><div className="list-row" key={e.activity_key||e.id}><div><b>{e.activity_name}</b><p>{e.activity_date||e.category}</p></div><span className="tag">{e.people.length>1?'İkiniz de istiyorsunuz 💜':e.people.includes(uid)?'Sen istiyorsun':'Sevgilin istiyor'}</span>{!e.people.includes(uid)&&<button className="subtle" disabled={!!busy} onClick={()=>interested({title:e.activity_name,url:e.activity_url,date:e.activity_date,category:e.category})}>Ben de!</button>}</div>):<p>Henüz ortak planınız yok.</p>}
   </section>}
   {tab==='location'&&<Locations userId={uid} coupleId={coupleId} location={liveLocation}/>}
-  {tab==='movies'&&<Movies user={user} coupleId={coupleId}/>}
-  {tab==='tosi'&&<section className="panel wide tosi"><h2>Tosi</h2><Cat pet={pet} stats={stats}/><p>{pet?.sleeping?'Tosi uyuyor…':stats.hunger>=55?'Biraz acıktı, mama kabının yanında bekliyor.':'Karnı tok, çok mutlu!'}</p><div className="meter-label"><span>Tokluk</span><b>%{stats.fullness}</b></div><div className="meter"><span style={{width:stats.fullness+'%'}}/></div><div className="meter-label"><span>Mutluluk</span><b>%{stats.happiness}</b></div><div className="meter"><span style={{width:stats.happiness+'%',background:'#e296c3'}}/></div>
-   <div className="pet-actions"><button className="primary" disabled={!!busy} onClick={feed}><Utensils size={17}/>Besle</button><button className="subtle" disabled={!!busy} onClick={()=>petUpdate({happiness:Math.min(100,(pet?.happiness??70)+10)},'Tosi sevgini hissetti! 💜')}><Heart size={17}/>Sevgi göster</button><button className="subtle" disabled={!!busy} onClick={()=>petUpdate({sleeping:!pet?.sleeping},pet?.sleeping?'Tosi uyandı.':'Tosi uyuyor.')}><Moon size={17}/>{pet?.sleeping?'Uyandır':'Uyut'}</button></div><label className="outfit"><Shirt size={17}/>Aksesuar <select value={pet?.outfit||'Lavanta'} disabled={!!busy} onChange={e=>petUpdate({outfit:e.target.value},'Tosi’nin aksesuarı değişti.')}><option>Lavanta</option><option>Pembe</option><option>Mavi</option></select></label><small>İki hesabınız aynı Tosi ile ilgilenir.</small>
+  {tab==='movies'&&<Movies earn={earn} user={user} coupleId={coupleId}/>}
+  {tab==='tosi'&&<section className="panel wide tosi"><TosiRoom key={coupleId} shop={wardrobe} dress={dress} uid={uid} earn={earn}><Pet shop={wardrobe} pet={pet} stats={stats}/><p>{pet?.sleeping?'Tosi uyuyor…':stats.hunger>=55?'Biraz acıktı, mama kabının yanında bekliyor.':'Karnı tok, çok mutlu!'}</p><div className="meter-label"><span>Tokluk</span><b>%{stats.fullness}</b></div><div className="meter"><span style={{width:stats.fullness+'%'}}/></div><div className="meter-label"><span>Mutluluk</span><b>%{stats.happiness}</b></div><div className="meter"><span style={{width:stats.happiness+'%',background:'#e296c3'}}/></div>
+   <div className="pet-actions"><button className="primary" disabled={!!busy} onClick={feed}><Utensils size={17}/>Besle</button><button className="subtle" disabled={!!busy} onClick={()=>petUpdate({happiness:Math.min(100,(pet?.happiness??70)+10)},'Tosi sevgini hissetti! 💜')}><Heart size={17}/>Sevgi göster</button><button className="subtle" disabled={!!busy} onClick={()=>petUpdate({sleeping:!pet?.sleeping},pet?.sleeping?'Tosi uyandı.':'Tosi uyuyor.')}><Moon size={17}/>{pet?.sleeping?'Uyandır':'Uyut'}</button></div><small>İki hesabınız aynı Tosi ile ilgilenir.</small></TosiRoom>
   </section>}
   {tab==='us'&&<><section className="panel wide"><h2>Bizim hikâyemiz</h2><p>İlişkinizin başladığı günü kaydedin.</p><div className="actions"><input type="date" aria-label="İlişkinizin başladığı tarih" max={localDate(now)} value={relationshipDraft??relationship} onChange={e=>setRelationshipDraft(e.target.value)}/><button className="primary" disabled={!!busy||!(relationshipDraft??relationship)} onClick={()=>saveSetting('relationship_start',relationshipDraft??relationship)}>Kaydet</button></div>{daysTogether!==null&&<><h3 className="day-count">{daysTogether} gündür birlikte 💜</h3><p>Bir sonraki yıl dönümünüz: {formatDate(anniversary)}</p><Countdown meeting={anniversary} now={now} small/></>}</section><section className="panel wide"><h2>Birlikte yapacaklarımız</h2><form className="edit-form" onSubmit={addPlan}><label>Tür<select value={planKind} onChange={e=>setPlanKind(e.target.value)}><option value="todo">Yapılacaklar</option><option value="special_date">Önemli gün</option><option value="question">Birbirinize özel soru</option></select></label><label>Başlık<input required maxLength={300} value={planTitle} onChange={e=>setPlanTitle(e.target.value)}/></label>{planKind==='special_date'&&<label>Tarih<input required type="date" value={planDate} onChange={e=>setPlanDate(e.target.value)}/></label>}{planKind==='question'&&<div className="filters">{prompts.map(s=><button key={s} type="button" className="subtle" onClick={()=>setPlanTitle(s)}>{s}</button>)}</div>}<button className="primary" disabled={!!busy}>Ekle</button></form>{plans.map(p=><div className="list-row" key={p.id}><button className="check-button" onClick={()=>togglePlan(p)} aria-label="Tamamlandı olarak işaretle" disabled={!!busy}>{p.done?<CheckCircle2/>:<span className="check-empty"/>}</button><div style={{flex:1}}><b className={p.done?'done':''}>{p.title}</b><p>{p.kind==='special_date'?formatDate(p.due_date):p.kind==='question'?'Birbirinize özel soru':'Yapılacaklar'}</p></div><button className="subtle" title="Kaldır" onClick={()=>{if(confirm('Bu kaydı ortak listenizden kaldırmak istiyor musunuz?'))action('plan',async()=>{const {error}=await supabase.from('couple_plans').delete().eq('id',p.id);if(error)throw error;await refresh()})}}><Trash2 size={15}/></button></div>)}</section></>}
   {tab==='notifications'&&<section className="panel wide"><div className="section-row"><div><h2>Bildirimler</h2><p>Özlem, etkinlik ve anı bildirimleriniz burada saklanır.</p></div><button className="subtle" onClick={readAll} disabled={!unread||!!busy}>Tümünü okundu yap</button></div><button className="primary" onClick={enablePush} disabled={!!busy}><Bell size={16}/>{pushEnabled?'Cihaz bildirimlerini kontrol et':'Bu cihazda bildirimleri aç'}</button>{!isAndroidApp()&&<button className="subtle" onClick={testPush} disabled={!!busy}><Bell size={16}/>Deneme bildirimi</button>}<InstallHint/>{isAndroidApp()&&<p className="small-note">{instantPush?'Anlık bildirim bağlantısı hazır. Telefonun bildirim izni ve internet bağlantısı açık olmalı.':'Android APK, arka planda bildirimleri belirli aralıklarla kontrol eder; teslimat gecikebilir.'}</p>}{notifications.length?notifications.map(n=><div key={n.id} className={'notification-row '+(!n.read_at?'new':'')}><span className="iconbox">{n.kind==='miss'?<Heart/>:n.kind==='memory'?<Camera/>:<Music2/>}</span><div><b>{n.title}</b><p>{n.body}</p><small>{new Date(n.created_at).toLocaleString('tr-TR')}</small></div>{!n.read_at&&<span className="sync-dot"/>}</div>):<div className="empty"><Bell size={32}/><p>Henüz yeni bildirim yok.</p></div>}</section>}

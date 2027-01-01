@@ -23,7 +23,7 @@ function ReviewForm({movie,review,onSave,onCancel,busy}){
   <div className="actions"><button className="primary" disabled={busy||(!rating&&!comment.trim()&&!review)}><Check size={15}/> Kaydet</button><button className="subtle" type="button" disabled={busy} onClick={onCancel}>Vazgeç</button>{rating!==null&&<button className="subtle" type="button" onClick={()=>setRating(null)}>Puanı temizle</button>}</div>
  </form>
 }
-export default function Movies({user,coupleId}){
+export default function Movies({user,coupleId,earn}){
  const uid=user.id
  const [mode,setMode]=useState('watchlist'),[movies,setMovies]=useState([]),[reviews,setReviews]=useState([]),[members,setMembers]=useState([])
  const [coverByMovie,setCoverByMovie]=useState({})
@@ -90,6 +90,7 @@ export default function Movies({user,coupleId}){
   const patch={status,watched_at:status==='watched'?new Date().toISOString():null}
   const {error}=await supabase.from('couple_movies').update(patch).eq('id',movie.id).eq('couple_id',coupleId)
   if(error)throw error
+  if(status==='watched')earn("movie")
   setMovies(prev=>prev.map(m=>m.id===movie.id?{...m,...patch}:m));setMode(status);setMessage(status==='watched'?'Şimdi İbo ve Su ayrı ayrı puan verebilir.':'Film izleme listenize taşındı.');await refresh()
  })
  const saveReview=(movie,rating,comment)=>perform(async()=>{
@@ -100,6 +101,7 @@ export default function Movies({user,coupleId}){
   if(existing)result=await supabase.from('couple_movie_reviews').update(fields).eq('movie_id',movie.id).eq('user_id',uid).eq('couple_id',coupleId).select().single()
   else result=await supabase.from('couple_movie_reviews').insert({movie_id:movie.id,couple_id:coupleId,...fields}).select().single()
   if(result.error)throw result.error
+  if(rating)earn("movie")
   setReviews(prev=>[...prev.filter(r=>r.movie_id!==movie.id||r.user_id!==uid),result.data]);setEditing(null);setMessage('Puanın ve yorumun kaydedildi. 💜');await refresh()
  })
  const remove=(movie)=>perform(async()=>{
