@@ -196,7 +196,7 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
   if(!planTitle.trim())throw Error('Başlık gerekli.')
   const {error}=await supabase.from('couple_plans').insert({couple_id:coupleId,kind:planKind,title:planTitle.trim(),due_date:planKind==='special_date'?planDate||null:null})
   if(error)throw error
-  earn('plan');setPlanTitle('');setPlanDate('');await refresh()
+  setPlanTitle('');setPlanDate('');await refresh()
  })}
  const togglePlan=p=>action('plan',async()=>{const {error}=await supabase.from('couple_plans').update({done:!p.done}).eq('id',p.id);if(error)throw error;await refresh()})
  const readAll=()=>action('read',async()=>{const {error}=await supabase.from('couple_notifications').update({read_at:new Date().toISOString()}).eq('recipient_id',uid).is('read_at',null);if(error)throw error;await refresh()})
