@@ -1,16 +1,17 @@
 import {Pet,TosiRoom} from './Tosi'
 import React,{useEffect,useState,useCallback,useRef} from 'react'
-import {Heart,CalendarDays,Sparkles,PawPrint,Music2,Camera,Clock3,LockKeyhole,Bell,LogOut,Settings,Plus,Check,ArrowUpRight,Image,Gift,Utensils,Moon,RefreshCw,CheckCircle2,Trash2,Film,MapPin,X} from 'lucide-react'
+import {Heart,CalendarDays,Sparkles,PawPrint,Music2,Headphones,Camera,Clock3,LockKeyhole,Bell,LogOut,Settings,Plus,Check,ArrowUpRight,Image,Gift,Utensils,Moon,RefreshCw,CheckCircle2,Trash2,Film,MapPin,X} from 'lucide-react'
 import {supabase} from './lib/supabase'
 import Movies from './Movies'
 import Locations from './Locations'
+import SongPicks from './SongPicks'
 import DailySong from './DailySong'
 import {istanbulDay} from './lib/dailySong'
 import InstallHint from './InstallHint'
 import {useLiveLocation} from './lib/liveLocation'
 import {dateParts,localDate,formatDate,timeLeft,petStats,invoke,registerPush,isAndroidApp,nativePushEnabled,nativeFcmEnabled,syncWebPush} from './lib/couple'
 
-const nav=[['home','Ana Sayfa',Heart],['countdown','Kavuşma Sayacı',Clock3],['date','Özel Date',Camera],['activities','Aktiviteler',Music2],['location','Konum',MapPin],['movies','Filmler',Film],['tosi','Tosi',PawPrint],['us','Bizim Hikâyemiz',CalendarDays],['notifications','Bildirimler',Bell]]
+const nav=[['home','Ana Sayfa',Heart],['countdown','Kavuşma Sayacı',Clock3],['date','Özel Date',Camera],['activities','Aktiviteler',Music2],['location','Konum',MapPin],['movies','Filmler',Film],['songs','Şarkılar',Headphones],['tosi','Tosi',PawPrint],['us','Bizim Hikâyemiz',CalendarDays],['notifications','Bildirimler',Bell]]
 const prompts=['İlk buluşmamızdan en çok neyi hatırlıyorsun?','Birlikte gerçekleştirmek istediğin en güzel hayalin ne?','Bir sonraki buluşmamızda ne yapalım?']
 const sources=[['Tiyatro','https://biletinial.com/tr-tr/tiyatro/istanbul'],['Konser','https://biletinial.com/tr-tr/muzik/istanbul'],['Sinema','https://biletinial.com/tr-tr/sinema/istanbul'],['Sergi ve atölye','https://kultur.istanbul/etkinlikler/']]
 const emptyMemory={title:'',note:'',memory_date:localDate(),file:null}
@@ -238,6 +239,7 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
   <h3>Ortak planlarınız</h3>{groups.length?groups.map(e=><div className="list-row" key={e.activity_key||e.id}><div><b>{e.activity_name}</b><p>{e.activity_date||e.category}</p></div><span className="tag">{e.people.length>1?'İkiniz de istiyorsunuz 💜':e.people.includes(uid)?'Sen istiyorsun':'Sevgilin istiyor'}</span>{!e.people.includes(uid)&&<button className="subtle" disabled={!!busy} onClick={()=>interested({title:e.activity_name,url:e.activity_url,date:e.activity_date,category:e.category})}>Ben de!</button>}</div>):<p>Henüz ortak planınız yok.</p>}
   </section>}
   {tab==='location'&&<Locations userId={uid} coupleId={coupleId} location={liveLocation}/>}
+  {tab==='songs'&&<SongPicks key={coupleId+'-'+day} day={day} uid={uid} coupleId={coupleId} updateShop={updateShop}/>}
   {tab==='movies'&&<Movies earn={earn} user={user} coupleId={coupleId}/>}
   {tab==='tosi'&&<section className="panel wide tosi"><TosiRoom key={coupleId} shop={wardrobe} dress={dress} uid={uid} earn={earn}><Pet shop={wardrobe} pet={pet} stats={stats}/><p>{pet?.sleeping?'Tosi uyuyor…':stats.hunger>=55?'Biraz acıktı, mama kabının yanında bekliyor.':'Karnı tok, çok mutlu!'}</p><div className="meter-label"><span>Tokluk</span><b>%{stats.fullness}</b></div><div className="meter"><span style={{width:stats.fullness+'%'}}/></div><div className="meter-label"><span>Mutluluk</span><b>%{stats.happiness}</b></div><div className="meter"><span style={{width:stats.happiness+'%',background:'#e296c3'}}/></div>
    <div className="pet-actions"><button className="primary" disabled={!!busy} onClick={feed}><Utensils size={17}/>Besle</button><button className="subtle" disabled={!!busy} onClick={()=>petUpdate({happiness:Math.min(100,(pet?.happiness??70)+10)},'Tosi sevgini hissetti! 💜')}><Heart size={17}/>Sevgi göster</button><button className="subtle" disabled={!!busy} onClick={()=>petUpdate({sleeping:!pet?.sleeping},pet?.sleeping?'Tosi uyandı.':'Tosi uyuyor.')}><Moon size={17}/>{pet?.sleeping?'Uyandır':'Uyut'}</button></div><small>İki hesabınız aynı Tosi ile ilgilenir.</small></TosiRoom>

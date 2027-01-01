@@ -6,6 +6,7 @@ export const rewards={
   ['login','Uygulamayı aç',2],['miss','Seni Özledim gönder',2],
   ['feed','Tosi’yi besle',2],['love','Tosi’ye sevgi göster',1],
   ['song','Günün şarkısını aç',1],['sleep','Tosi’yi uyut',1],
+  ['recommend','Şarkı öner',1],
  ],
  Ortak:[
   ['pair','İkiniz de giriş yapın',5],['duet','İkiniz de günün şarkısını açın',3],

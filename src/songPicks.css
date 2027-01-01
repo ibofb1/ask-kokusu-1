@@ -1,0 +1,12 @@
+.picks{max-width:680px;margin:auto;min-width:0}
+.picks .wide{min-height:0}
+.picks form,.picks label,.pick-options{display:grid;gap:8px;min-width:0}
+.picks form{gap:15px;margin:20px 0}
+.picks label,.picks [role=status]{font-size:14px;font-weight:600;color:#664686}
+.picks input{min-width:0;width:100%}
+.picks .wide>p{color:#746484;line-height:1.6}
+.picks summary,.pick-options button{border:0;padding:12px;background:#f5eeff;border-radius:12px;color:#644096;text-align:left;cursor:pointer}
+.picks summary{margin-top:18px;font-weight:600}
+.picks .song-play{flex:none}
+@media(min-width:901px){.sidebar{overflow-y:auto}}
+@media(max-width:520px){.picks .wide{padding:15px}.picks .song-disc{width:36px;height:36px}.picks .song-play{font-size:12px;padding:0 10px}}
