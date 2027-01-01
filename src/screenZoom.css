@@ -1,0 +1,12 @@
+.shell>main,.shell>.sidebar{min-width:0}
+.shell>main>header{gap:10px;flex-wrap:wrap}
+.screen-zoom{display:flex;align-items:center;margin-left:auto;padding:2px;background:#f1e8ff;border-radius:25px}
+.screen-zoom button{display:grid;place-items:center;background:none;color:#673c99;font-size:13px;font-weight:700;border:none;min-width:35px;min-height:36px;border-radius:20px;cursor:pointer}
+.screen-zoom button:hover{background:#e7d6fc}
+.screen-zoom button:focus-visible{outline:2px solid #7644aa}
+.screen-zoom button:disabled{opacity:.4}
+@media(max-width:480px){
+ .shell>main>header>div:first-child{flex:1;min-width:115px}
+ .shell>main>header{gap:6px}
+ .screen-zoom button{padding:3px;min-width:32px}
+}

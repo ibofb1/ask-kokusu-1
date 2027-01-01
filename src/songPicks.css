@@ -10,3 +10,10 @@
 .picks .song-play{flex:none}
 @media(min-width:901px){.sidebar{overflow-y:auto}}
 @media(max-width:520px){.picks .wide{padding:15px}.picks .song-disc{width:36px;height:36px}.picks .song-play{font-size:12px;padding:0 10px}}
+.pick-search{margin-top:20px}
+.pick-search label span{display:flex;align-items:center;gap:7px}
+.pick-search [role=status]:not(:empty){margin-top:10px;font-size:13px}
+.pick-options{max-height:265px;overflow:auto;margin-top:10px;overscroll-behavior:contain}
+.pick-options button{display:grid;gap:4px;overflow-wrap:anywhere}
+.pick-options button:hover,.pick-options button:focus-visible{background:#eee0ff}
+.pick-options span{color:#715e85;font-size:13px}

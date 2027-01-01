@@ -1,3 +1,4 @@
+import ScreenZoom from './ScreenZoom'
 import {Pet,TosiRoom} from './Tosi'
 import React,{useEffect,useState,useCallback,useRef} from 'react'
 import {Heart,CalendarDays,Sparkles,PawPrint,Music2,Headphones,Camera,Clock3,LockKeyhole,Bell,LogOut,Settings,Plus,Check,ArrowUpRight,Image,Gift,Utensils,Moon,RefreshCw,CheckCircle2,Trash2,Film,MapPin,X} from 'lucide-react'
@@ -211,7 +212,7 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
    <div className="side-note"><span className={synced?'sync-dot':'sync-dot offline'}/>{synced?'Ortak dünyanız bağlı':'Bağlantı kontrol ediliyor'}<p>Birbirinizden uzakta olsanız da aynı hikâyenin içindesiniz. ✨</p></div>
    <div className="side-actions"><button className="subtle" onClick={onInvite}><Gift size={14}/> Davet kodu</button><button className="subtle" onClick={async()=>{await liveLocation.stop();onLogout()}}><LogOut size={14}/> Çıkış</button></div>
   </aside>
-  <main><header><div><h1>{nav.find(n=>n[0]===tab)?.[1]}</h1><p className="head-sub">İkinizin küçük dünyası</p></div><button className="avatar" title="İsmini düzenle" onClick={()=>{setDisplayName(profile?.username||'');setNameEditing(x=>!x)}}>{profile?.username?.slice(0,1).toUpperCase()||'💗'}</button></header>
+  <main><header><div><h1>{nav.find(n=>n[0]===tab)?.[1]}</h1><p className="head-sub">İkinizin küçük dünyası</p></div><ScreenZoom/><button className="avatar" title="İsmini düzenle" onClick={()=>{setDisplayName(profile?.username||'');setNameEditing(x=>!x)}}>{profile?.username?.slice(0,1).toUpperCase()||'💗'}</button></header>
   {nameEditing&&<section className="panel profile-form"><label>Bildirimlerde görünecek ismin</label><div className="actions"><input value={displayName} onChange={e=>setDisplayName(e.target.value)} placeholder="İsmin" maxLength={60}/><button className="primary" disabled={!!busy} onClick={saveName}>Kaydet</button></div></section>}
   {(inviteMessage||authError)&&<p className="notice">{authError||inviteMessage}</p>}
   {dataError&&<p className="notice">{dataError}</p>}

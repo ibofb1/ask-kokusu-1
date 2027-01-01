@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react'
 import {Headphones,Heart,Play,Send} from 'lucide-react'
 import {supabase} from './lib/supabase'
-import {songs} from './lib/dailySong'
+import {Search} from 'lucide-react'
 import './songPicks.css'
 
 function Pick({pick,own,history=false}){
@@ -38,8 +38,28 @@ export default function SongPicks({day,uid,coupleId,updateShop,db=supabase}){
  const today=(rows||[]).filter(r=>r.pick_day===date)
  const mine=today.find(r=>r.user_id===uid),partner=today.find(r=>r.user_id!==uid)
  const history=(rows||[]).filter(r=>r.pick_day<date).slice(0,20)
- const search=title.trim().toLocaleLowerCase('tr')
- const matches=search&&!artist?songs.filter(s=>(s.title+' '+s.artist).toLocaleLowerCase('tr').includes(search)).slice(0,3):[]
+ const [query,setQuery]=useState(''),[matches,setMatches]=useState([]),[notice,setNotice]=useState('')
+ useEffect(()=>{
+  const term=query.trim()
+  if(!term||mine)return
+  const controller=new AbortController()
+  const timer=setTimeout(async()=>{
+   try{
+    const response=await fetch('/api/song-search?q='+encodeURIComponent(term),{signal:controller.signal})
+    if(!response.ok)throw Error()
+    const {songs}=await response.json()
+    if(controller.signal.aborted)return
+    setMatches(songs)
+    setNotice(songs.length?'':'Sonuç bulunamadı. Şarkıyı aşağıya kendin yazabilirsin.')
+   }catch{
+    if(!controller.signal.aborted)setNotice('Arama şu an çalışmıyor. Şarkıyı aşağıya kendin yazabilirsin.')
+   }
+  },550)
+  return ()=>{clearTimeout(timer);controller.abort()}
+ },[query,!!mine])
+ function changeQuery(value){
+  setQuery(value);setMatches([]);setNotice(value.trim()?'Aranıyor…':'')
+ }
  async function submit(event){
   event.preventDefault()
   if(busy||mine||!title.trim()||!artist.trim())return
@@ -58,12 +78,20 @@ export default function SongPicks({day,uid,coupleId,updateShop,db=supabase}){
    <p>İkiniz de günde bir şarkı önerebilirsiniz. Her öneri 1 Pati kazandırır. Yeni gün Türkiye saatiyle 00.00’da başlar.</p>
    {failed&&<button className="subtle" onClick={()=>setRetry(x=>x+1)}>Öneriler yüklenemedi. Tekrar dene</button>}
    {!rows&&!failed&&<p>Öneriler yükleniyor…</p>}
-   {rows&&!mine&&<form onSubmit={submit}>
+   {rows&&!mine&&<>
+    <div className="pick-search">
+     <label><span><Search size={16}/> Şarkı veya sanatçı ara</span>
+      <input type="search" autoComplete="off" placeholder="Örn. mor ve ötesi" value={query} maxLength={150} disabled={busy} onChange={e=>changeQuery(e.target.value)}/>
+     </label>
+     <div role="status">{notice}</div>
+     {matches.length>0&&<div className="pick-options">{matches.map(s=><button disabled={busy} type="button" key={JSON.stringify(s)} onClick={()=>{setTitle(s.title);setArtist(s.artist);changeQuery('')}}><strong>{s.title}</strong><span>{s.artist}</span></button>)}</div>}
+    </div>
+    <p>Listeden seç veya istediğin şarkıyı kendin yaz.</p>
+    <form onSubmit={submit}>
     <label>Şarkı adı<input required maxLength={150} disabled={busy} value={title} placeholder="Örn. Beni Çok Sev" onChange={e=>setTitle(e.target.value)}/></label>
-    {matches.length>0&&<div className="pick-options">{matches.map(s=><button type="button" key={s.url} onClick={()=>{setTitle(s.title);setArtist(s.artist)}}>{s.title} · {s.artist}</button>)}</div>}
     <label>Sanatçı<input required maxLength={120} disabled={busy} value={artist} placeholder="Örn. Tarkan" onChange={e=>setArtist(e.target.value)}/></label>
     <button className="primary" disabled={busy||!title.trim()||!artist.trim()}><Send size={16}/>{busy?'Paylaşılıyor…':'Şarkı öner'}</button>
-   </form>}
+   </form></>}
    <div role="status">{message}</div>
    {mine&&<Pick pick={mine} own/>}
    {partner?<Pick pick={partner}/>:rows&&<p>Sevgilin bugün henüz bir şarkı önermedi.</p>}
