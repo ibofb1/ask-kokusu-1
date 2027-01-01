@@ -3,6 +3,8 @@ import {Heart,CalendarDays,Sparkles,PawPrint,Music2,Camera,Clock3,LockKeyhole,Be
 import {supabase} from './lib/supabase'
 import Movies from './Movies'
 import Locations from './Locations'
+import DailySong from './DailySong'
+import {istanbulDay} from './lib/dailySong'
 import InstallHint from './InstallHint'
 import {useLiveLocation} from './lib/liveLocation'
 import {dateParts,localDate,formatDate,timeLeft,petStats,invoke,registerPush,isAndroidApp,nativePushEnabled,nativeFcmEnabled,syncWebPush} from './lib/couple'
@@ -95,7 +97,7 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
     else {const s=await syncWebPush(uid,coupleId);if(active.current)setPushEnabled(s)}
    }catch{if(active.current)setPushEnabled(false)}finally{pushChecking=false}
   }
-  const focus=()=>{if(Date.now()-lastSync.current>3000)refresh();void checkPush()}
+  const focus=()=>{setNow(Date.now());if(Date.now()-lastSync.current>3000)refresh();void checkPush()}
   window.addEventListener('focus',focus);document.addEventListener('visibilitychange',focus)
   void checkPush()
   return()=>{active.current=false;clearInterval(poll);window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',focus);supabase.removeChannel(channel)}
@@ -200,6 +202,7 @@ export default function App({user,coupleId,onLogout,onInvite,inviteMessage,authE
    <section className="hero"><div><span className="pill">♥ sadece ikinize özel</span><h2>Mesafeler var,<br/>ama biz <em>birlikteyiz.</em></h2><p>Her gün birbirinize biraz daha yakın.</p>
     <div className="actions"><button className="primary" disabled={!!busy||remaining>0} onClick={miss}><Heart size={17} fill="currentColor"/>Seni Özledim</button><button className="subtle" onClick={enablePush} disabled={!!busy}><Bell size={16}/>{pushEnabled?'Bildirimleri kontrol et':'Bildirimleri Aç'}</button></div>
     <p className="cooldown">{timeLeft(remaining)}</p></div><div className="hero-art">💌<span>♡</span></div></section>
+   <DailySong day={istanbulDay(now)}/>
    <div className="grid two"><article className="panel"><div className="panel-head"><span className="iconbox"><CalendarDays/></span><span className="muted">BİR SONRAKİ BULUŞMA</span></div><h3>{meeting?formatDate(meeting):'Tarihinizi belirleyin'}</h3><Countdown meeting={meeting} now={now} small/><button className="subtle" onClick={()=>switchTab('countdown')}>Tarihi belirle</button></article>
    <article className="panel"><div className="panel-head"><span className="iconbox pink"><PawPrint/></span><span className="muted">ORTAK DOSTUNUZ</span></div><h3>Tosi</h3><p>{stats.hunger>=55?'Tosi biraz acıkmış.':'Tosi tok ve mutlu!'} 💜</p><Cat pet={pet} stats={stats}/><button className="subtle" onClick={()=>switchTab('tosi')}>Tosi’yi gör</button></article></div>
   </>}
